@@ -57,4 +57,5 @@ Keep these; don't "fix" them back to the prototype.
 
 - Run `npm test` before saying a step is done. Add a test for every rule you touch.
 - Test on the deployed `pages.dev` URL on an iPhone for anything involving notifications, the microphone or installing.
+- Keep `HANDOFF.md` fully up to date (the user's request, Dec 11): what's live, open items and decisions. Update it in the same change as the work.
 - Docs in `design/`: `system-design.md`, `picture-tracking.md`, `deployment-plan.md`. Where they disagree, `deployment-plan.md` wins, then the prototype.

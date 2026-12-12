@@ -1,6 +1,6 @@
 # Handoff: where this project stands
 
-Written 2026-12-11 so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
+Last updated 2026-12-11. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
 
 This repo is public. Nothing secret or personal belongs in this file or anywhere else in the repo.
 
@@ -32,10 +32,9 @@ Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 1. **Grace period for already-logged days (undecided).** The owner asked whether a previous log can be edited. Today only a *blank* yesterday can be logged before noon. Offered: also allow changing yesterday's answer and note before noon. No answer yet; ask before building.
 2. **Editing a past day's note.** Suggested as safe (a note doesn't change the score). Not requested yet.
 3. **Mic permission asks every time on iPhone.** An iOS limit for home-screen apps. Offered: keep the mic stream for 5 minutes after a recording (the orange dot stays on meanwhile). No answer yet. See `release()` in `src/voice.tsx`.
-4. **OpenRouter key must be replaced.** The key in the Supabase secret `OPENROUTER_API_KEY` was accidentally printed to a terminal during setup and has not been replaced since. Steps for the owner: create a new key with a credit limit on OpenRouter, paste it into Supabase → Edge Functions → Secrets, delete the old key, and delete the `OPENROUTER_API_KEY` line from `.env.local`.
-5. **Voice failed with "402".** Cause was an empty OpenRouter balance shared with other projects; credit was added on Dec 8. Not yet confirmed working on the phone.
-6. **Phone checks never reported back:** a reminder notification arriving; first photo on a picture habit (then count `photos` rows and `storage.objects`); portrait photo rotation; EXIF dates on the upload review sheet; the Yesterday section on the phone (the owner tried it in a local simulation on Dec 11 and approved it); airplane-mode logging.
-7. **Habit rules were reset on Dec 8.** Three habits were renamed to smaller rules and restarted at day 1; their earlier logs are kept in the database. A backup from before the reset is in `backups/` on the original machine (gitignored, not in the repo).
+4. **Voice on the phone.** It failed with "402" on Dec 8 because the OpenRouter balance, shared with the owner's other projects, had run out. Credit was added and a test call passed. Not yet confirmed on the phone. If it fails with 402 again, the balance is empty again. The owner decided on Dec 11 to keep the existing OpenRouter key; an optional safeguard is a spending limit on that key in OpenRouter.
+5. **Phone checks never reported back:** a reminder notification arriving; first photo on a picture habit (then count `photos` rows and `storage.objects`); portrait photo rotation; EXIF dates on the upload review sheet; the Yesterday section on the phone (the owner tried it in a local simulation on Dec 11 and approved it); airplane-mode logging.
+6. **Habit rules were reset on Dec 8.** Three habits were renamed to smaller rules and restarted at day 1; their earlier logs are kept in the database. A backup from before the reset is in `backups/` on the original machine (gitignored, not in the repo).
 
 ## How to operate it
 
@@ -91,6 +90,7 @@ To let the owner try something that depends on the clock, make a throwaway HTML 
 - Not a developer by trade here: explain in plain language, say what a thing does before how.
 - **Commit or push only when they say "push".** They say it each time. Scan staged changes for secrets first.
 - Git author must stay as configured in the repo (their GitHub-linked address). Never override it.
+- Keep this file current: update it in the same change whenever something ships, a decision is made or an open item closes.
 - Ask before anything that deletes data. On Dec 8 old logs were deleted during a reset and had to be restored from a backup: export first, and prefer changes that keep history.
 - Rule changes are theirs to make. Recommend one option, say what it costs, then build what they choose.
 - They test on an iPhone from the live URL, with the app installed to the home screen.
