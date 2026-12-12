@@ -4,7 +4,7 @@
 import { useMemo, useState } from 'react'
 import { addDays, analyze, formatDay, isDue, lastDay, photosCounted, type Analysis, type DateKey } from '../lib/consistency.ts'
 import type { ProcessedPhoto } from '../lib/image.ts'
-import { BackIcon, C, primaryButton, roundIconButton, screenRoot, stickyBar } from '../ui.tsx'
+import { BackIcon, C, primaryButton, roundIconButton, screenRoot, stickyBar, TOP } from '../ui.tsx'
 
 export interface PickedPhoto extends ProcessedPhoto {
   /** The day it was taken, or null when the photo has no usable date. */
@@ -67,7 +67,7 @@ export function PhotoReview({ a, today, picked, onCancel, onSave }: Props) {
 
   return (
     <div style={screenRoot}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: '48px 24px 24px', flex: 1 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: `${TOP} 24px 24px`, flex: 1 }}>
         <button onClick={onCancel} aria-label="Cancel upload" style={roundIconButton}>
           <BackIcon />
         </button>

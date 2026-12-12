@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { formatDay, type Analysis, type DateKey } from '../lib/consistency.ts'
 import { sameDays, type ExperimentEdit } from '../store.ts'
-import { BackIcon, C, primaryButton, roundIconButton, screenRoot, stickyBar } from '../ui.tsx'
+import { BackIcon, C, primaryButton, roundIconButton, screenRoot, stickyBar, TOP } from '../ui.tsx'
 import { DayPicker, field, label, pill } from './Create.tsx'
 
 interface Props {
@@ -31,7 +31,7 @@ export function Edit({ a, today, onBack, onSave, onRemove }: Props) {
 
   return (
     <div style={screenRoot}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 20, padding: '48px 24px 24px', flex: 1 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 20, padding: `${TOP} 24px 24px`, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button onClick={onBack} aria-label="Back" style={roundIconButton}>
             <BackIcon />

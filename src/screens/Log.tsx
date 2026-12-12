@@ -1,8 +1,8 @@
 // Log today: yes or not today, with an optional note.
 import { useState, type ReactNode } from 'react'
 import { WINDOW, formatDay, logPreview, type Analysis, type DateKey } from '../lib/consistency.ts'
-import { BackIcon, C, CheckIcon, CrossIcon, ease, eyebrow, haptic, primaryButton, roundIconButton, screenRoot, serif, stickyBar } from '../ui.tsx'
-import { VoiceButton, useVoice, voiceStatus } from '../voice.tsx'
+import { BackIcon, C, CheckIcon, CrossIcon, ease, eyebrow, haptic, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
+import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
 
 const PHASE_PROMPTS: Record<string, string> = {
   'Initiation phase': 'What made today easier or harder?',
@@ -34,6 +34,10 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
     if (f.note) setNote((cur) => (cur.trim() ? `${cur.trim()} ${f.note}` : f.note!))
   })
   const status = voiceStatus(voice.state)
+  // Pressed while the mic is on: stop, let the note fill in, then log (the user's request, Dec 11).
+  const submit = useAfterVoice(voice, () => {
+    if (done !== null) onSubmit(done, note)
+  })
 
   const pick = (v: boolean) => () => {
     haptic(v ? 'yes' : 'no')
@@ -72,7 +76,7 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
         style={{
           position: 'absolute',
           right: 14,
-          top: 26,
+          top: 0,
           fontSize: 140,
           fontWeight: 400,
           lineHeight: 1,
@@ -85,12 +89,12 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
       >
         {a.dayNum}
       </span>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 26, padding: '48px 24px 24px', flex: 1, position: 'relative' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 26, padding: `${TOP} 24px 24px`, flex: 1, position: 'relative' }}>
         <button onClick={onBack} aria-label="Back" style={roundIconButton}>
           <BackIcon />
         </button>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 38 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 30 }}>
           <span style={eyebrow}>
             Day {a.dayNum}/65 · {a.phase}
           </span>
@@ -189,11 +193,11 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
 
       <div style={{ ...stickyBar, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
         <button
-          onClick={() => done !== null && onSubmit(done, note)}
-          disabled={done === null}
-          style={{ ...primaryButton, background: done === null ? C.disabledBg : C.green, color: done === null ? C.disabledFg : '#FFFFFF' }}
+          onClick={() => submit.run()}
+          disabled={(done === null && !submit.busy) || submit.pending}
+          style={{ ...primaryButton, background: done === null && !submit.busy ? C.disabledBg : C.green, color: done === null && !submit.busy ? C.disabledFg : '#FFFFFF' }}
         >
-          {yes ? 'Log it' : no ? 'Log the miss' : 'Choose one to log'}
+          {submit.pending ? 'Saving what you said…' : yes ? 'Log it' : no ? 'Log the miss' : submit.busy ? 'Stop and log' : 'Choose one to log'}
         </button>
         {canClear && (
           <button

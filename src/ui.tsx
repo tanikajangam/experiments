@@ -36,6 +36,14 @@ export const screenRoot: CSSProperties = {
   animation: `screenIn 320ms ${ease} both`,
 }
 
+/**
+ * Space above a screen's first row. The installed app already starts below the iPhone's status bar, so
+ * this is smaller than the prototype's 48 px (the user's choice, Dec 11: the app sat too low).
+ */
+export const TOP = 'calc(env(safe-area-inset-top, 0px) + 16px)'
+/** For screens that open on a heading, not a back button. */
+export const TOP_HEADING = 'calc(env(safe-area-inset-top, 0px) + 24px)'
+
 /** The bar pinned to the bottom of a screen. */
 export const stickyBar: CSSProperties = {
   position: 'sticky',

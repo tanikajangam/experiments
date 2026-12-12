@@ -1,0 +1,97 @@
+# Handoff: where this project stands
+
+Written 2026-12-11 so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
+
+This repo is public. Nothing secret or personal belongs in this file or anywhere else in the repo.
+
+## What it is
+
+"Tanki's Experiments": a phone-first PWA for 65-day habit trials. Built step by step from `design/deployment-plan.md` (Steps 1–8). All eight steps are built, pushed and live.
+
+- Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
+- Repo: `tanikajangam/experiments`
+- Everything described here is pushed: check `git log` for the latest commit on `main`. The working tree was clean at handoff.
+- Tests: 171 passing (`npm test`).
+
+## Built after the plan (all live)
+
+These were requested in conversation on Dec 8 and are described in `CLAUDE.md`:
+
+- **Edit screen:** pencil on Analysis. Reword, change days (always starts over), start over at day 1, or remove. Starting over keeps old logs and doesn't use a weekly start (the limit counts `experiments.created_at`).
+- **"Before you started over"** section on Analysis (`earlierLogs()` in `consistency.ts`).
+- **Morning grace period:** until 12 pm, a blank yesterday on a check-in habit can be logged from a "Yesterday" section on Home (`canLogYesterday()`), marked "logged next morning" from `logs.logged_at`.
+
+Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
+
+- **Screens start higher:** `TOP` and `TOP_HEADING` in `src/ui.tsx`. Checked in a browser at phone size only; the owner may want it adjusted after seeing it on the iPhone.
+- **Home titles wrap** onto a second line, never cut off with "…".
+- **The main button finishes a voice recording first:** Log it, Start experiment, Keep it and Drop it stop the mic, wait for the form to fill, then act (`useAfterVoice` in `src/voice.tsx`).
+
+## Open items
+
+1. **Grace period for already-logged days (undecided).** The owner asked whether a previous log can be edited. Today only a *blank* yesterday can be logged before noon. Offered: also allow changing yesterday's answer and note before noon. No answer yet; ask before building.
+2. **Editing a past day's note.** Suggested as safe (a note doesn't change the score). Not requested yet.
+3. **Mic permission asks every time on iPhone.** An iOS limit for home-screen apps. Offered: keep the mic stream for 5 minutes after a recording (the orange dot stays on meanwhile). No answer yet. See `release()` in `src/voice.tsx`.
+4. **OpenRouter key must be replaced.** The key in the Supabase secret `OPENROUTER_API_KEY` was accidentally printed to a terminal during setup and has not been replaced since. Steps for the owner: create a new key with a credit limit on OpenRouter, paste it into Supabase → Edge Functions → Secrets, delete the old key, and delete the `OPENROUTER_API_KEY` line from `.env.local`.
+5. **Voice failed with "402".** Cause was an empty OpenRouter balance shared with other projects; credit was added on Dec 8. Not yet confirmed working on the phone.
+6. **Phone checks never reported back:** a reminder notification arriving; first photo on a picture habit (then count `photos` rows and `storage.objects`); portrait photo rotation; EXIF dates on the upload review sheet; the Yesterday section on the phone (the owner tried it in a local simulation on Dec 11 and approved it); airplane-mode logging.
+7. **Habit rules were reset on Dec 8.** Three habits were renamed to smaller rules and restarted at day 1; their earlier logs are kept in the database. A backup from before the reset is in `backups/` on the original machine (gitignored, not in the repo).
+
+## How to operate it
+
+**Local setup.** `npm install`, then copy `.env.example` to `.env.local` and fill in the two public values (Supabase URL and publishable key). `.env.local` is gitignored. Never print its contents: read single values with `grep`, never `source` or `cat` it.
+
+**Commands.**
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Local dev server |
+| `npm test` | All tests (run before calling anything done) |
+| `npm run build` | Typecheck and build to `dist/` |
+| `npm run shared` | Copy the four rule files into `supabase/functions/_shared/` (a test fails if they drift) |
+
+**Preview links.** `?screen=home|welcome|setup|create|log|analysis|celebrate|decide` open screens on seed data, in memory only. Use these for visual checks; they never touch real data.
+
+**Supabase.** One project holds the database, auth, Storage bucket `photos`, and two Edge Functions. Another app of the owner's shares the same project under `sb_`-prefixed names: leave those alone.
+
+- The project ref is in the Supabase dashboard URL. Pass it as `--project-ref <ref>` or `--remote=<ref>`.
+- CLI login: run `npx supabase login` in a real Terminal window (it fails without a TTY). macOS will ask for the Mac login password to let the CLI read its token from the keychain.
+- Read-only query: `npx supabase db query --remote=<ref> --read-only "select ..."`. Writes need `--yes`.
+- Deploy a function: `npx supabase functions deploy <name> --project-ref <ref> --no-verify-jwt --use-api --yes`. Redeploy `remind` whenever `consistency.ts` or `reminder.ts` changes (after `npm run shared`).
+- Function logs: the Management API endpoint `GET /v1/projects/<ref>/analytics/endpoints/logs` (ClickHouse SQL, one `logs` table, `source = 'function_edge_logs'`, at most 24 hours per query, about a day of retention on this plan).
+- Migrations in `supabase/migrations/` are already applied. `supabase/remind-cron.sql` is a template with a placeholder secret; the live cron job has the real one.
+
+**Secrets live only in:** Supabase Edge Function secrets (OpenRouter key, VAPID private key, cron secret), Cloudflare Pages variables (public values only), and GitHub repo secrets for the weekly keep-awake workflow. Never put the Supabase secret key, the OpenRouter key or the VAPID private key in client code, `.env` files that ship, or Cloudflare.
+
+## Where things are
+
+- `src/lib/consistency.ts`: every rule and number. Pure, takes `today` as an argument.
+- `src/store.ts`: the only module that reads or writes data. Optimistic state, an ordered idempotent op queue, an IndexedDB snapshot for offline.
+- `src/lib/backend.ts`, `supabaseBackend.ts`, `rows.ts`: the server interface, its Supabase implementation, and row mapping.
+- `src/screens/`: one file per screen. `src/photos.tsx` and `src/voice.tsx`: shared pieces.
+- `src/test/fakes.ts`: fake backend and cache for store tests.
+- `supabase/functions/remind` and `transcribe`: the reminder sender and the voice function.
+- `design/`: `deployment-plan.md` wins over `system-design.md` and `picture-tracking.md`, then the prototype.
+
+## Simulating a time of day
+
+To let the owner try something that depends on the clock, make a throwaway HTML page in the repo root (keep it out of git with `.git/info/exclude`) that replaces `window.Date` with a shifted one, sets the URL to `?screen=home` so the app runs in memory only, imports `/src/main.tsx`, then calls `store.reset({ experiments: [...] })` after a short delay. Serve it with `npm run dev` and open it in their browser. This was used for the grace period at 9 am.
+
+## Gotchas learned the hard way
+
+- A load without a confirmed session returns an empty list (RLS), which would wipe the offline copy. The store checks the session before every load; keep that.
+- Changing an experiment's days rescored the past, so the Edit screen forces a restart when days change.
+- `weeklyStarts` must count the creation day, not `startDate`, or every restart uses a weekly slot.
+- A local preview can serve an old build from its service worker. Use a fresh browser context when checking visually.
+- Prettier and ESLint are not set up for this repo; don't reformat files.
+- macOS `say` produces no usable audio in a sandbox; test voice with a real clip.
+
+## How the owner works
+
+- Not a developer by trade here: explain in plain language, say what a thing does before how.
+- **Commit or push only when they say "push".** They say it each time. Scan staged changes for secrets first.
+- Git author must stay as configured in the repo (their GitHub-linked address). Never override it.
+- Ask before anything that deletes data. On Dec 8 old logs were deleted during a reset and had to be restored from a backup: export first, and prefer changes that keep history.
+- Rule changes are theirs to make. Recommend one option, say what it costs, then build what they choose.
+- They test on an iPhone from the live URL, with the app installed to the home screen.
+- They sometimes ask for coaching on their habits from their own data. Query the database read-only, separate "logged no" from "never logged", and suggest smaller rules over stricter ones.

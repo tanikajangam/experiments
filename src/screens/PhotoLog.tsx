@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { formatDay, type Analysis, type DateKey } from '../lib/consistency.ts'
 import { PhotoStrip, photosFor, usePhotoPicker } from '../photos.tsx'
 import type { StoredPhoto } from '../store.ts'
-import { BackIcon, C, CameraIcon, UploadIcon, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar } from '../ui.tsx'
+import { BackIcon, C, CameraIcon, UploadIcon, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { VoiceButton, useVoice, voiceStatus } from '../voice.tsx'
 
 interface Props {
@@ -48,7 +48,7 @@ export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack,
     <div style={screenRoot}>
       {camera.element}
       {library.element}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 22, padding: '48px 24px 24px', flex: 1 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 22, padding: `${TOP} 24px 24px`, flex: 1 }}>
         <button onClick={() => onBack(note)} aria-label="Back" style={roundIconButton}>
           <BackIcon />
         </button>

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { TIERS, addDays, analyze, canLogYesterday, formatDay, formatDayLong, type Analysis, type DateKey, type Segment } from '../lib/consistency.ts'
 import { format12, toMinutes } from '../lib/dial.ts'
 import { useStore } from '../store.ts'
-import { BellIcon, C, CameraIcon, CheckIcon, CrossIcon, PlusIcon, ease, eyebrow, haptic, screenRoot, sectionHeading, serif } from '../ui.tsx'
+import { BellIcon, C, CameraIcon, CheckIcon, CrossIcon, PlusIcon, ease, eyebrow, haptic, screenRoot, sectionHeading, serif, TOP_HEADING } from '../ui.tsx'
 import { usePhotoPicker } from '../photos.tsx'
 import { askForReminders } from '../lib/push.ts'
 import { BellDial, type DialPhase } from './BellDial.tsx'
@@ -110,7 +110,7 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, o
   return (
     <div style={{ ...screenRoot, position: 'relative' }}>
       {camera.element}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 22, padding: '52px 24px 24px', flex: 1, position: 'relative' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 22, padding: `${TOP_HEADING} 24px 24px`, flex: 1, position: 'relative' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={eyebrow}>{formatDayLong(today)}</span>
           <h1 style={{ margin: 0, fontSize: 34, fontWeight: 500, lineHeight: 1.2, color: C.headA }}>
@@ -171,7 +171,7 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, o
               {yesterday.map((a, i) => (
                 <div key={a.ex.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px 10px 14px', borderTop: i === 0 ? 0 : `1px solid ${C.ground}` }}>
                   <div style={{ flex: 1, minWidth: 0, minHeight: 44, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
-                    <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.title}</span>
+                    <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{a.title}</span>
                     <span style={{ fontSize: 12, color: C.ink2 }}>{formatDay(addDaysBack(today))}</span>
                   </div>
                   <button onClick={() => onYesterday!(a.ex.id, false)} aria-label={`Didn’t do it yesterday: ${a.title}`} style={roundButton(false)}>
@@ -253,7 +253,7 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, o
                       }}
                     >
                       <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
-                        <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
                           {a.title}
                         </span>
                         <span style={{ fontSize: 12, color: C.ink2, whiteSpace: 'nowrap' }}>{a.dayLine}</span>
@@ -411,7 +411,7 @@ function TodayRow({
           cursor: 'pointer',
         }}
       >
-        <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>
+        <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
           {a.title}
         </span>
         <span style={{ fontSize: 12, color: a.finalDay && !logged ? C.red : C.ink2 }}>{sub}</span>

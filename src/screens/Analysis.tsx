@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { WINDOW, addDays, analyze, earlierLogs, formatDay, formatDayShort, isDue, photosCounted, scheduleLabel, type Analysis as A, type DateKey } from '../lib/consistency.ts'
 import { Collage, photosFor } from '../photos.tsx'
 import type { StoredPhoto } from '../store.ts'
-import { BackIcon, C, PencilIcon, ease, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar } from '../ui.tsx'
+import { BackIcon, C, PencilIcon, ease, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { segmentColours } from './Home.tsx'
 
 const card: CSSProperties = { display: 'flex', flexDirection: 'column', padding: 16, background: C.card, borderRadius: 16 }
@@ -35,7 +35,7 @@ export function Analysis({
   const before = earlierLogs(a.ex)
   return (
     <div style={screenRoot}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: '48px 24px 28px', flex: 1 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: `${TOP} 24px 28px`, flex: 1 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <button onClick={onBack} aria-label="Back to experiments" style={roundIconButton}>
             <BackIcon />

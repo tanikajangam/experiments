@@ -7,6 +7,7 @@ import { BLANK_ANSWERS } from './lib/decision.ts'
 import { seed } from './lib/seed.ts'
 import { Create } from './screens/Create.tsx'
 import { Decide } from './screens/Decide.tsx'
+import { Log } from './screens/Log.tsx'
 import { store } from './store.ts'
 import { fakeBackend, fakeCache } from './test/fakes.ts'
 
@@ -115,5 +116,69 @@ describe('voice: the mic', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop recording' })))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Voice works in the signed-in app'))
     window.history.replaceState(null, '', '/')
+  })
+})
+
+describe('voice: the main button pressed while the mic is still on', () => {
+  const renderLog = (onSubmit: (done: boolean, note: string) => void, initialDone: boolean | null = true) => {
+    const a = analyze(seed(TODAY).find((e) => e.id === 'retainer')!, TODAY)
+    return render(<Log a={a} today={TODAY} initialDone={initialDone} initialNote="" onBack={() => {}} onSubmit={onSubmit} onClear={() => {}} />)
+  }
+
+  it('Log it: stops the recording, puts the words in the note, then logs with them', async () => {
+    const fake = await live()
+    fake.voice.log = { done: null, note: 'wore it at my friend’s place' }
+    const onSubmit = vi.fn()
+    renderLog(onSubmit)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record a voice note' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Log it' })))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(true, 'wore it at my friend’s place'))
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(trackStop).toHaveBeenCalled()
+  })
+
+  it('Log: with no answer picked yet, the button works while recording and uses what was said', async () => {
+    const fake = await live()
+    fake.voice.log = { done: false, note: 'forgot it' }
+    const onSubmit = vi.fn()
+    renderLog(onSubmit, null)
+    expect(screen.getByRole('button', { name: 'Choose one to log' })).toBeDisabled()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record a voice note' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop and log' })))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(false, 'forgot it'))
+  })
+
+  it('if voice fails, nothing is logged and the screen stays with the message', async () => {
+    await live() // no answer for log
+    const onSubmit = vi.fn()
+    renderLog(onSubmit)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record a voice note' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Log it' })))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Didn’t catch anything.'))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Log it' })).toBeEnabled()
+  })
+
+  it('Start experiment: stops, fills the form from what was said, then starts it', async () => {
+    const fake = await live()
+    fake.voice.create = { title: 'Read 10 pages', schedule_days: [1, 3, 5], where: 'On the train', why: null }
+    const onCreated = vi.fn()
+    render(<Create today={TODAY} onBack={() => {}} onCreated={onCreated} />)
+    expect(screen.getByRole('button', { name: 'Start experiment' })).toBeDisabled()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Describe your experiment by voice' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start experiment' })))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1))
+    expect(store.getState().experiments[0]).toMatchObject({ title: 'Read 10 pages', scheduleDays: [1, 3, 5], where: 'On the train' })
+  })
+
+  it('Keep it: stops, fills the answers, then decides with them', async () => {
+    const fake = await live()
+    fake.voice.decide = { effort: 'Around the middle', survive: 'Yes', cost: ['Energy'], cost_note: null, change: null }
+    const onDecide = vi.fn()
+    const ex = seed(TODAY).find((e) => e.id === 'stretch')!
+    render(<Decide a={analyze({ ...ex, logs: { ...ex.logs, [TODAY]: { done: true } } }, TODAY)} initial={BLANK_ANSWERS} onBack={() => {}} onDecide={onDecide} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Answer all four by voice' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Keep it' })))
+    await waitFor(() => expect(onDecide).toHaveBeenCalledWith('keep', expect.objectContaining({ effort: 'Around the middle', survive: 'Yes', cost: ['Energy'] })))
   })
 })

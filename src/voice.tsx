@@ -141,7 +141,35 @@ export function useVoice<F extends VoiceForm>(form: F, onFields: (fields: Fields
     }
   }, [cancel])
 
-  return { state, toggle }
+  return { state, toggle, stop }
+}
+
+/**
+ * For a screen's main button (Log it, Start experiment, Keep it): if the mic is still on, or the words
+ * are still being sorted, stop, wait for the form to fill, then run the action, so nothing said is lost.
+ * If voice fails, the action doesn't run: the screen stays open with the message. `pending` is true
+ * while waiting.
+ */
+export function useAfterVoice<A = void>(voice: { state: VoiceState; stop: () => void }, action: (arg: A) => void) {
+  const [waiting, setWaiting] = useState<{ arg: A } | null>(null)
+  // Always the newest action, so it reads the form as it is after voice filled it in.
+  const latest = useRef(action)
+  latest.current = action
+  const phase = voice.state.phase
+  useEffect(() => {
+    if (!waiting) return
+    if (phase === 'idle') {
+      setWaiting(null)
+      latest.current(waiting.arg)
+    } else if (phase === 'error') setWaiting(null)
+  }, [waiting, phase])
+  const busy = phase === 'recording' || phase === 'working'
+  const run = (arg: A) => {
+    if (!busy) return action(arg)
+    if (phase === 'recording') voice.stop()
+    setWaiting({ arg })
+  }
+  return { run, busy, pending: waiting !== null }
 }
 
 /** The line shown next to the mic: the timer while listening, then progress or what went wrong. */

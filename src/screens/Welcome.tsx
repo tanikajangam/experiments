@@ -1,11 +1,11 @@
 // First open: what the app is, then "Start my first experiment".
-import { C, ease, primaryButton, screenRoot, serif } from '../ui.tsx'
+import { C, ease, primaryButton, screenRoot, serif, TOP_HEADING } from '../ui.tsx'
 
 const steps = ['Pick one thing to try.', 'Log it on the days you choose. One tap.', 'On day 65, decide: keep it or drop it.']
 
 export function Welcome({ onStart }: { onStart: () => void }) {
   return (
-    <div style={{ ...screenRoot, padding: '56px 24px max(24px, env(safe-area-inset-bottom))' }}>
+    <div style={{ ...screenRoot, padding: `${TOP_HEADING} 24px max(24px, env(safe-area-inset-bottom))` }}>
       <span style={{ fontSize: 18, fontWeight: 500, color: C.headA }}>
         Tanki’s <span style={{ color: C.headB }}>Experiments</span>
       </span>

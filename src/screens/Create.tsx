@@ -2,8 +2,8 @@
 import { useState, type CSSProperties } from 'react'
 import { weeklyStarts, type DateKey, type Weekday } from '../lib/consistency.ts'
 import { sameDays, store, useStore } from '../store.ts'
-import { BackIcon, C, chip, haptic, primaryButton, roundIconButton, screenRoot, serif, stickyBar } from '../ui.tsx'
-import { VoiceButton, useVoice, voiceStatus } from '../voice.tsx'
+import { BackIcon, C, chip, haptic, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
+import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
 
 const TYPES: [string, Weekday[]][] = [
   ['Every day', [0, 1, 2, 3, 4, 5, 6]],
@@ -111,17 +111,19 @@ export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: (
   const limit = weeklyStarts(experiments, today)
   const valid = title.trim().length > 0 && days.length > 0 && !limit.limitReached
 
-  const start = () => {
+  // Pressed while the mic is on: stop, let the form fill in, then start (the user's request, Dec 11).
+  const start = useAfterVoice(voice, () => {
     if (!valid) return
     const id = store.createExperiment({ title, days, where, why, tracking, photoTarget }, today)
     if (!id) return
     haptic('tap')
     onCreated(id)
-  }
+  })
+  const canStart = (valid || (start.busy && !limit.limitReached)) && !start.pending
 
   return (
     <div style={screenRoot}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 20, padding: '48px 24px 24px', flex: 1 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 20, padding: `${TOP} 24px 24px`, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button onClick={onBack} aria-label="Back" style={roundIconButton}>
             <BackIcon />
@@ -221,11 +223,11 @@ export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: (
         {/* Differs from the prototype on purpose: the mic sits in the bottom bar, under the thumb (see CLAUDE.md). */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%' }}>
           <button
-            onClick={start}
-            disabled={!valid}
-            style={{ ...primaryButton, width: 'auto', flex: 1, background: valid ? C.green : C.disabledBg, color: valid ? '#FFFFFF' : C.disabledFg }}
+            onClick={() => start.run()}
+            disabled={!canStart}
+            style={{ ...primaryButton, width: 'auto', flex: 1, background: canStart || start.pending ? C.green : C.disabledBg, color: canStart || start.pending ? '#FFFFFF' : C.disabledFg }}
           >
-            Start experiment
+            {start.pending ? 'Saving what you said…' : 'Start experiment'}
           </button>
           <VoiceButton state={voice.state} onToggle={voice.toggle} label="Describe your experiment by voice" size={56} />
         </div>

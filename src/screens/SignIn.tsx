@@ -2,7 +2,7 @@
 // installed app). Not in the prototype; styled like Welcome.
 import { useState, type CSSProperties, type FormEvent } from 'react'
 import { store, type PendingSignIn } from '../store.ts'
-import { C, ease, primaryButton, screenRoot, serif } from '../ui.tsx'
+import { C, ease, primaryButton, screenRoot, serif, TOP_HEADING } from '../ui.tsx'
 
 const field: CSSProperties = {
   minHeight: 52,
@@ -73,7 +73,7 @@ export function SignIn() {
   const enabled = !busy && (step === 'email' ? validEmail : validCode)
 
   return (
-    <form onSubmit={submit} noValidate style={{ ...screenRoot, padding: '56px 24px max(24px, env(safe-area-inset-bottom))' }}>
+    <form onSubmit={submit} noValidate style={{ ...screenRoot, padding: `${TOP_HEADING} 24px max(24px, env(safe-area-inset-bottom))` }}>
       <span style={{ fontSize: 18, fontWeight: 500, color: C.headA }}>
         Tanki’s <span style={{ color: C.headB }}>Experiments</span>
       </span>

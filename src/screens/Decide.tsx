@@ -3,7 +3,7 @@ import { useState, type CSSProperties } from 'react'
 import type { Analysis } from '../lib/consistency.ts'
 import { COST, EFFORT, SURVIVE, type DecideAnswers } from '../lib/decision.ts'
 import { BackIcon, C, chip, roundIconButton, screenRoot, stickyBar } from '../ui.tsx'
-import { VoiceButton, useVoice, voiceStatus } from '../voice.tsx'
+import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
 
 
 const card: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 10, padding: '14px 16px', background: C.card, borderRadius: 16 }
@@ -47,6 +47,8 @@ export function Decide({ a, initial, onBack, onDecide }: Props) {
     })),
   )
   const status = voiceStatus(voice.state)
+  // Pressed while the mic is on: stop, let the answers fill in, then decide.
+  const decide = useAfterVoice<'keep' | 'drop'>(voice, (outcome) => onDecide(outcome, d))
 
   const toggleCost = (l: string) =>
     setD((cur) => {
@@ -140,13 +142,15 @@ export function Decide({ a, initial, onBack, onDecide }: Props) {
         <span style={{ fontSize: 12, color: C.ink2, textAlign: 'center' }}>Either way, tracking stops here.</span>
         <div style={{ display: 'flex', gap: 12 }}>
           <button
-            onClick={() => onDecide('drop', d)}
+            onClick={() => decide.run('drop')}
+            disabled={decide.pending}
             style={{ flex: 1, minHeight: 56, borderRadius: 999, border: `1.5px solid ${C.red}`, background: 'transparent', color: C.red, fontSize: 17, fontWeight: 500, cursor: 'pointer' }}
           >
             Drop it
           </button>
           <button
-            onClick={() => onDecide('keep', d)}
+            onClick={() => decide.run('keep')}
+            disabled={decide.pending}
             style={{ flex: 1, minHeight: 56, borderRadius: 999, border: 0, background: C.green, color: '#FFFFFF', fontSize: 17, fontWeight: 500, cursor: 'pointer' }}
           >
             Keep it
