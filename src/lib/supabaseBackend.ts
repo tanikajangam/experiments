@@ -1,9 +1,20 @@
 // The real Backend: supabase-js with the public URL and publishable key. Row Level Security on every
 // table means this key can only ever reach the signed-in user's own rows.
 import { FunctionsHttpError, createClient, isAuthRetryableFetchError, type AuthError } from '@supabase/supabase-js'
-import { classify, type Backend, type Loaded } from './backend.ts'
+import { classify, type Backend, type Loaded, type SendResult } from './backend.ts'
 import type { LoadedExperiment } from './rows.ts'
 import type { FieldsFor, VoiceForm } from './voice.ts'
+
+/**
+ * Storage errors aren't PostgREST errors. A network failure has no status (retry). A refusal carries the
+ * HTTP-style code in statusCode (e.g. "403"), sometimes on an HTTP 400 response.
+ */
+function storageResult(error: unknown): SendResult {
+  const e = error as { status?: number; statusCode?: string }
+  const status = Number(e.statusCode) || e.status || 0
+  console.error('Photo storage failed', status)
+  return classify(status, true)
+}
 
 /** Plain-language messages for what went wrong with voice, including which stage, to help debugging. */
 async function voiceMessage(error: unknown): Promise<string> {
@@ -76,7 +87,10 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
       const [experiments, profile] = await Promise.all([
         client
           .from('experiments')
-          .select('id, title, where_note, why_note, schedule_days, tracking, start_date, logs(day, done, note), decisions(*)')
+          .select(
+            'id, title, where_note, why_note, schedule_days, tracking, photo_target, start_date, created_at, logs(day, done, note, logged_at), decisions(*), ' +
+              'photos(id, day, added_on, taken_at, source, path, thumb_path, bytes, sha256)',
+          )
           .order('created_at'),
         client.from('profiles').select('timezone, reminder_on, reminder_time').eq('id', userId).maybeSingle(),
       ])
@@ -91,7 +105,52 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
       return { ok: true as const, transcript: d.transcript, fields: d.fields }
     },
 
-    async send(op) {
+    async photoUrls(paths) {
+      if (paths.length === 0) return {}
+      const { data, error } = await client.storage.from('photos').createSignedUrls(paths, 60 * 60)
+      if (error || !data) return {}
+      const out: Record<string, string> = {}
+      for (const d of data) if (d.path && d.signedUrl) out[d.path] = d.signedUrl
+      return out
+    },
+
+    async send(op, files) {
+      if (op.kind === 'photo') {
+        if (!files) return 'drop' // the image is gone from the phone; nothing to upload
+        const bucket = client.storage.from('photos')
+        for (const [path, blob] of [
+          [op.row.path, files.full],
+          [op.row.thumb_path, files.thumb],
+        ] as const) {
+          const { error } = await bucket.upload(path, blob, { upsert: true, contentType: 'image/jpeg' })
+          if (error) return storageResult(error)
+        }
+        const res = await client.from('photos').upsert(op.row, { onConflict: 'id' })
+        if (res.error?.code === '23505') {
+          // The same photo is already saved for this habit: keep that one, remove the copy just sent.
+          await bucket.remove([op.row.path, op.row.thumb_path])
+          return 'ok'
+        }
+        if (res.error) console.error('Sync write failed', op.kind, res.status, res.error.message)
+        return classify(res.status, res.error !== null)
+      }
+      if (op.kind === 'unexperiment') {
+        // The row first (its logs, photos rows and decision go with it), then the photo files.
+        const res = await client.from('experiments').delete().eq('id', op.id)
+        if (res.error) {
+          console.error('Sync write failed', op.kind, res.status, res.error.message)
+          return classify(res.status, true)
+        }
+        if (op.paths.length === 0) return 'ok'
+        const { error } = await client.storage.from('photos').remove(op.paths)
+        return error ? storageResult(error) : 'ok'
+      }
+      if (op.kind === 'unphoto') {
+        const res = await client.from('photos').delete().eq('id', op.id)
+        if (res.error) return classify(res.status, true)
+        const { error } = await client.storage.from('photos').remove(op.paths)
+        return error ? storageResult(error) : 'ok'
+      }
       const res =
         op.kind === 'experiment'
           ? await client.from('experiments').upsert(op.row)

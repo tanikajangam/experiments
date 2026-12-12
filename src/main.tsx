@@ -4,7 +4,7 @@ import './fonts.css'
 import './index.css'
 import App, { isDemoLink } from './App.tsx'
 import { Overlays } from './screens/Overlays.tsx'
-import { idbCache } from './lib/idbCache.ts'
+import { idbCache, idbPhotos } from './lib/idbCache.ts'
 import { saveSubscription } from './lib/push.ts'
 import { supabaseBackend } from './lib/supabaseBackend.ts'
 import { store } from './store.ts'
@@ -14,7 +14,7 @@ if (!isDemoLink()) {
   const url = import.meta.env.VITE_SUPABASE_URL
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY
   // Once reminders are allowed, re-save the push subscription on every open (it can change).
-  if (url && key) void store.start(supabaseBackend(url, key), idbCache()).then(saveSubscription)
+  if (url && key) void store.start(supabaseBackend(url, key), idbCache(), idbPhotos()).then(saveSubscription)
   else store.unconfigured()
 }
 

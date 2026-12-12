@@ -37,6 +37,8 @@ export function fakeBackend(opts: { session?: SessionState; loaded?: Loaded } = 
     voice: {} as Partial<Record<VoiceForm, Record<string, unknown>>>,
     /** Voice calls: form and format. */
     voiceCalls: [] as { form: VoiceForm; format: string; bytes: number }[],
+    /** Photo uploads that reached the server, and whether the image files came with them. */
+    uploads: [] as { id: string; hasFiles: boolean }[],
   }
   const backend: Backend = {
     session: async () => (fake.session.kind === 'none' || (fake.online && !fake.sessionUnknown) ? fake.session : { kind: 'unknown' }),
@@ -61,8 +63,10 @@ export function fakeBackend(opts: { session?: SessionState; loaded?: Loaded } = 
       if (!fields) return { ok: false, message: 'Didn’t catch anything. Try again, a little closer.' }
       return { ok: true, transcript: 'test', fields: fields as never }
     },
-    send: async (op) => {
+    photoUrls: async (paths) => Object.fromEntries(paths.map((p) => [p, `https://signed.example/${p}`])),
+    send: async (op, files) => {
       if (!fake.online) return 'retry'
+      if (op.kind === 'photo') fake.uploads.push({ id: op.row.id, hasFiles: !!files })
       const r = fake.resultFor(op)
       if (r === 'ok') fake.sent.push(op)
       return r

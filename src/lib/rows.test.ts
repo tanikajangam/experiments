@@ -36,6 +36,7 @@ describe('rows: experiments and logs', () => {
       why_note: 'Feel stronger',
       schedule_days: [1, 3, 4],
       tracking: 'check',
+      photo_target: null,
       start_date: '2026-10-03',
     })
   })

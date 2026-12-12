@@ -2,16 +2,40 @@
 // src/lib/supabaseBackend.ts and src/lib/idbCache.ts; tests pass fakes.
 import type { Reminder, StoredExperiment } from '../store.ts'
 import type { DateKey } from './consistency.ts'
-import type { DecisionRow, ExperimentRow, LoadedExperiment, LogRow, ProfileRow } from './rows.ts'
+import type { DecisionRow, ExperimentRow, LoadedExperiment, LogRow, PhotoRow, ProfileRow } from './rows.ts'
 import type { AudioFormat, FieldsFor, VoiceForm } from './voice.ts'
 
 /** One write, queued until the server has it. Every op is idempotent, so sending one twice is harmless. */
 export type Op =
+  /** Create an experiment, or save an edit to one (an upsert of the whole row). */
   | { kind: 'experiment'; row: ExperimentRow }
+  /** Remove an experiment: delete its row (logs, photo rows and decision cascade), then its photo files. */
+  | { kind: 'unexperiment'; id: string; paths: string[] }
   | { kind: 'log'; row: LogRow }
   | { kind: 'unlog'; experimentId: string; day: DateKey }
   | { kind: 'decision'; row: DecisionRow }
   | { kind: 'profile'; row: Partial<ProfileRow> & { id: string } }
+  /** Upload the photo's two files (overwriting a half-finished earlier try), then upsert its row. */
+  | { kind: 'photo'; row: PhotoRow }
+  /** Delete the row, then the two files. */
+  | { kind: 'unphoto'; id: string; paths: string[] }
+
+/** A photo's image files: the 1600 px copy and the 320 px thumbnail, both JPEG. */
+export interface PhotoFiles {
+  full: Blob
+  thumb: Blob
+}
+
+/**
+ * Image files on the phone, kept apart from the snapshot (which is rewritten on every change): photos
+ * waiting to upload, and thumbnails already seen, so they show offline.
+ */
+export interface PhotoBlobs {
+  get(id: string): Promise<Partial<PhotoFiles> | null>
+  put(id: string, files: Partial<PhotoFiles>): Promise<void>
+  delete(id: string): Promise<void>
+  clear(): Promise<void>
+}
 
 /** ok: written. retry: offline or a server hiccup, keep it queued. drop: the server will never accept it. */
 export type SendResult = 'ok' | 'retry' | 'drop'
@@ -40,7 +64,10 @@ export interface Backend {
   verifyCode(email: string, code: string): Promise<{ ok: true; userId: string } | { ok: false; message: string }>
   /** Everything for this user, or null if it couldn't be loaded (offline, server error). */
   load(userId: string): Promise<Loaded | null>
-  send(op: Op): Promise<SendResult>
+  /** `files` is given for a 'photo' op. */
+  send(op: Op, files?: PhotoFiles): Promise<SendResult>
+  /** Short-lived signed URLs for photo files in the private bucket, by path. */
+  photoUrls(paths: string[]): Promise<Record<string, string>>
   /** Audio (base64) to fields for one form, through the `transcribe` Edge Function. */
   transcribe<F extends VoiceForm>(form: F, audio: string, format: AudioFormat): Promise<VoiceResult<F>>
 }

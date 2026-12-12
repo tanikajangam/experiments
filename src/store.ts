@@ -8,9 +8,10 @@
 // Two modes: 'live' (started by main.tsx with Supabase and IndexedDB) and 'demo' (store.reset, used
 // by tests and the ?screen= start links), which stays in memory and never touches the server or cache.
 import { useSyncExternalStore } from 'react'
-import type { Backend, Cache, Op, VoiceResult } from './lib/backend.ts'
+import type { Backend, Cache, Op, PhotoBlobs, PhotoFiles, VoiceResult } from './lib/backend.ts'
 import {
   analyze,
+  canLogYesterday,
   lastDay,
   localDateKey,
   logFlash,
@@ -23,7 +24,7 @@ import {
 import type { DecideAnswers } from './lib/decision.ts'
 import type { AudioFormat, VoiceForm } from './lib/voice.ts'
 import { buildExport } from './lib/exportData.ts'
-import { DEFAULT_REMINDER, decisionToRow, experimentFromRow, experimentToRow, logToRow, reminderFromProfile } from './lib/rows.ts'
+import { DEFAULT_REMINDER, byTaken, decisionToRow, experimentFromRow, experimentToRow, logToRow, photoPaths, photoToRow, reminderFromProfile } from './lib/rows.ts'
 
 export type { DecideAnswers } from './lib/decision.ts'
 
@@ -33,6 +34,32 @@ export interface StoredDecision extends Decision {
 
 export interface StoredExperiment extends Experiment {
   decision?: StoredDecision | null
+  photos?: StoredPhoto[]
+}
+
+/** A photo of a picture habit. The image files are on the phone (PhotoBlobs) and in the photos bucket. */
+export interface StoredPhoto {
+  id: string
+  /** The day it counts for: the day it was taken, local time. */
+  day: DateKey
+  /** The local day it was added to the app. Only photos added on their own day count (no backfill). */
+  addedOn: DateKey
+  /** Local wall-clock time from EXIF, 'YYYY-MM-DDTHH:MM:SS', or null when unknown. */
+  takenAt: string | null
+  source: 'camera' | 'upload'
+  path: string
+  thumbPath: string
+  bytes: number
+  sha256: string
+}
+
+/** A photo ready to add: already resized, hashed and dated on the phone (src/lib/image.ts). */
+export interface NewPhoto extends PhotoFiles {
+  day: DateKey
+  takenAt: string | null
+  source: 'camera' | 'upload'
+  bytes: number
+  sha256: string
 }
 
 export interface Reminder {
@@ -62,7 +89,8 @@ export interface AppState {
 }
 
 export interface SyncProblem {
-  kind: 'failed' | 'rejected'
+  /** failed: a save failed while online (Retry). rejected: the server refused one. notice: just a message. */
+  kind: 'failed' | 'rejected' | 'notice'
   message: string
 }
 
@@ -71,11 +99,30 @@ export interface NewExperiment {
   days: Weekday[]
   where: string
   why: string
-  tracking: 'check'
+  tracking: 'check' | 'picture'
+  /** Picture habits: photos a day that make it done, 1–6. Fixed once the experiment starts. */
+  photoTarget?: number
 }
+
+/** An edit to a running experiment. The tracking kind and photo target can't change. */
+export interface ExperimentEdit {
+  title: string
+  days: Weekday[]
+  where: string
+  why: string
+  /** Start the 65 days again today. Always happens when the days change. */
+  startOver: boolean
+}
+
+export const sameDays = (a: Weekday[], b: Weekday[]) => [...a].sort().join(',') === [...b].sort().join(',')
 
 export function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone
+}
+
+/** Minutes since local midnight, for the grace period's noon cutoff. */
+export function currentMinutes(now: Date = new Date()): number {
+  return now.getHours() * 60 + now.getMinutes()
 }
 
 /** Today in the user's timezone. The day changes at local midnight. */
@@ -91,6 +138,9 @@ const listeners = new Set<() => void>()
 let mode: 'demo' | 'live' = 'demo'
 let backend: Backend | null = null
 let cache: Cache | null = null
+let photoBlobs: PhotoBlobs = memoryPhotoBlobs()
+/** Signed URLs for photo files, by path, until shortly before they expire. */
+const signedUrls = new Map<string, { url: string; until: number }>()
 let userId: string | null = null
 let queue: Op[] = []
 /** Bumped on every local change, so a load that started before a change is thrown away. */
@@ -117,6 +167,36 @@ export interface PendingSignIn {
 function set(patch: Partial<AppState>) {
   state = { ...state, ...patch }
   listeners.forEach((l) => l())
+}
+
+/** Ask for signed URLs in one request for everything asked for in the same moment (a grid of tiles). */
+let urlBatch: { paths: Set<string>; done: Promise<Record<string, string>> } | null = null
+function signedUrlBatch(path: string): Promise<string | undefined> {
+  if (!urlBatch) {
+    const paths = new Set<string>()
+    const done = new Promise<Record<string, string>>((resolve) =>
+      setTimeout(async () => {
+        urlBatch = null
+        const urls: Record<string, string> = backend ? await backend.photoUrls([...paths]).catch(() => ({})) : {}
+        for (const [p, url] of Object.entries(urls)) signedUrls.set(p, { url, until: Date.now() + 50 * 60 * 1000 })
+        resolve(urls)
+      }, 0),
+    )
+    urlBatch = { paths, done }
+  }
+  urlBatch.paths.add(path)
+  return urlBatch.done.then((urls) => urls[path])
+}
+
+/** Photo files in memory: for tests and the ?screen= preview links. */
+function memoryPhotoBlobs(): PhotoBlobs {
+  const m = new Map<string, Partial<PhotoFiles>>()
+  return {
+    get: async (id) => m.get(id) ?? null,
+    put: async (id, files) => void m.set(id, { ...m.get(id), ...files }),
+    delete: async (id) => void m.delete(id),
+    clear: async () => m.clear(),
+  }
 }
 
 /** Change the queue and keep the pending count on screen in step. */
@@ -221,7 +301,12 @@ async function flushOnce() {
   while (queue.length > 0 && userId === uid) {
     const op = queue[0]
     inFlight = op
-    const result = await backend.send(op).finally(() => {
+    let files: PhotoFiles | undefined
+    if (op.kind === 'photo') {
+      const f = await photoBlobs.get(op.row.id)
+      files = f?.full && f.thumb ? { full: f.full, thumb: f.thumb } : undefined
+    }
+    const result = await backend.send(op, files).finally(() => {
       inFlight = null
     })
     if (userId !== uid) return
@@ -242,6 +327,8 @@ async function flushOnce() {
     } else {
       retryAttempts = 0
       if (state.offline) set({ offline: false })
+      // Uploaded: keep only the thumbnail on the phone, so the day still shows offline.
+      if (op.kind === 'photo') void photoBlobs.get(op.row.id).then((f) => f?.thumb && photoBlobs.put(op.row.id, { thumb: f.thumb, full: undefined }))
     }
     setQueue(queue.filter((o) => o !== op))
     persist()
@@ -263,6 +350,7 @@ async function signedOut() {
   version++
   set({ status: 'signedOut', experiments: [], reminder: DEFAULT_REMINDER, firstRun: false, offline: false })
   await cache?.clear()
+  await photoBlobs.clear()
 }
 
 /** The load failed. With nothing to show yet, keep trying every few seconds. */
@@ -304,7 +392,7 @@ function sync(): Promise<void> {
     set({
       status: 'ready',
       offline: false,
-      experiments: loaded.experiments.map(experimentFromRow),
+      experiments: loaded.experiments.map((r) => experimentFromRow(r, deviceTimeZone())),
       reminder: reminderFromProfile(loaded.profile),
     })
     persist()
@@ -349,11 +437,13 @@ export const store = {
    * Live mode. Shows the offline copy straight away if there is one, then checks the session and
    * syncs. Being offline never signs you out: only "no stored session" or the server ending it does.
    */
-  async start(b: Backend, c: Cache) {
+  async start(b: Backend, c: Cache, p: PhotoBlobs = memoryPhotoBlobs()) {
     mode = 'live'
     clearTimers()
     backend = b
     cache = c
+    photoBlobs = p
+    signedUrls.clear()
     userId = null
     setQueue([])
     version++
@@ -392,6 +482,11 @@ export const store = {
   /** All experiments, logs and decisions on this phone (including changes not yet sent), as JSON. */
   exportJson(now: Date = new Date()): string {
     return JSON.stringify(buildExport(state, now), null, 2)
+  },
+
+  /** A plain message in the toast (e.g. a photo that couldn't be read). */
+  notify(message: string) {
+    set({ problem: { kind: 'notice', message } })
   },
 
   dismissProblem() {
@@ -462,6 +557,20 @@ export const store = {
     return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === today }
   },
 
+  /**
+   * The grace period: log yesterday the next morning, before noon, if it was left blank. Marked as
+   * logged late. Returns the Home row text, or null if it's past noon or yesterday can't be logged.
+   */
+  logYesterday(id: string, done: boolean, today: DateKey, minutesNow: number): { flash: string } | null {
+    const ex = find(id)
+    const day = ex && canLogYesterday(ex, today, minutesNow)
+    if (!ex || !day) return null
+    const before = analyze(ex, today)
+    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note: '', late: true } } }
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, '') }])
+    return { flash: logFlash(before, analyze(after, today)) }
+  },
+
   /** Remove today's log, while the trial is still running. */
   clearLog(id: string, today: DateKey) {
     const ex = find(id)
@@ -484,13 +593,158 @@ export const store = {
       title,
       scheduleDays: [...form.days],
       startDate: today,
+      createdOn: today,
       where: form.where.trim(),
       why: form.why.trim(),
       tracking: form.tracking,
+      ...(form.tracking === 'picture' ? { photoTarget: Math.min(6, Math.max(1, Math.round(form.photoTarget ?? 1))), photos: [] } : {}),
       logs: {},
     }
     commit({ experiments: [...state.experiments, ex] }, (uid) => [{ kind: 'experiment', row: experimentToRow(ex, uid) }])
     return id
+  },
+
+  /**
+   * Change a running experiment's title, days, where or why. Rewording keeps the history. Changing the
+   * days always starts the 65 days again today, because the days decide which past days counted, and
+   * rescoring them would be backfill. Starting over only moves day 1 to today: earlier logs and photos
+   * stay saved but no longer count, today's log is kept, and it doesn't use one of the week's 3 starts.
+   * Not allowed once the decision is made. Returns what happened, or null if nothing was saved.
+   */
+  editExperiment(id: string, edit: ExperimentEdit, today: DateKey): 'saved' | 'restarted' | null {
+    const ex = find(id)
+    const title = edit.title.trim()
+    if (!ex || ex.decision || !title || edit.days.length === 0) return null
+    const restart = edit.startOver || !sameDays(edit.days, ex.scheduleDays)
+    const next: StoredExperiment = {
+      ...ex,
+      title,
+      scheduleDays: [...edit.days],
+      where: edit.where.trim(),
+      why: edit.why.trim(),
+      ...(restart ? { startDate: today, createdOn: ex.createdOn ?? ex.startDate } : {}),
+    }
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? next : e)) }, (uid) => [{ kind: 'experiment', row: experimentToRow(next, uid) }])
+    return restart ? 'restarted' : 'saved'
+  },
+
+  /** Remove an experiment for good, with its logs, photos and decision. */
+  removeExperiment(id: string) {
+    const ex = find(id)
+    if (!ex) return
+    const photos = ex.photos ?? []
+    for (const p of photos) {
+      void photoBlobs.delete(p.id)
+      signedUrls.delete(p.path)
+      signedUrls.delete(p.thumbPath)
+    }
+    // Uploads still waiting would find their image gone; the experiment is going anyway.
+    if (mode === 'live') setQueue(queue.filter((o) => !(o.kind === 'photo' && o.row.experiment_id === id && o !== inFlight)))
+    commit({ experiments: state.experiments.filter((e) => e.id !== id) }, () => [
+      { kind: 'unexperiment', id, paths: photos.flatMap((p) => [p.path, p.thumbPath]) },
+    ])
+  },
+
+  /**
+   * Add photos to a picture habit. Each counts for the day it was taken, and only if added that same
+   * day (so a late upload never rewrites a missed day). The same photo twice is skipped. Nothing can be
+   * added once the decision is made. Returns how many were added and skipped, the Home row text, and
+   * whether this met the target on day 65 (which opens the celebration).
+   */
+  async addPhotos(id: string, photos: NewPhoto[], today: DateKey): Promise<{ added: number; skipped: number; flash: string; celebrate: boolean } | null> {
+    const ex = find(id)
+    if (!ex || ex.tracking !== 'picture' || ex.decision) return null
+    const seen = new Set((ex.photos ?? []).map((p) => p.sha256))
+    const fresh: { stored: StoredPhoto; files: PhotoFiles }[] = []
+    for (const p of photos) {
+      if (seen.has(p.sha256)) continue
+      seen.add(p.sha256)
+      const photoId = crypto.randomUUID()
+      const paths = photoPaths(userId ?? 'demo', id, p.day, photoId)
+      fresh.push({
+        stored: { id: photoId, day: p.day, addedOn: today, takenAt: p.takenAt, source: p.source, ...paths, bytes: p.bytes, sha256: p.sha256 },
+        files: { full: p.full, thumb: p.thumb },
+      })
+    }
+    // Files first, so a queued upload always finds its image, even after the app is closed.
+    await Promise.all(fresh.map((f) => photoBlobs.put(f.stored.id, f.files)))
+    const current = find(id)
+    if (!current || current.decision) return null
+    const before = analyze(current, today)
+    const after: StoredExperiment = { ...current, photos: [...(current.photos ?? []), ...fresh.map((f) => f.stored)].sort(byTaken) }
+    const a = analyze(after, today)
+    if (fresh.length > 0) {
+      commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () =>
+        fresh.map((f) => ({ kind: 'photo' as const, row: photoToRow(id, f.stored) })),
+      )
+    }
+    return {
+      added: fresh.length,
+      skipped: photos.length - fresh.length,
+      flash: a.loggedToday && !before.loggedToday ? logFlash(before, a) : `${a.photosToday}/${a.photoTarget}`,
+      celebrate: !before.complete && a.complete && lastDay(current) === today && a.loggedToday,
+    }
+  },
+
+  /**
+   * Delete a photo. The day is recounted, so deleting below the target on a past day makes it a miss
+   * again. Not allowed once the decision is made.
+   */
+  deletePhoto(id: string, photoId: string) {
+    const ex = find(id)
+    const photo = ex?.photos?.find((p) => p.id === photoId)
+    if (!ex || !photo || ex.decision) return
+    void photoBlobs.delete(photoId)
+    signedUrls.delete(photo.path)
+    signedUrls.delete(photo.thumbPath)
+    const next: StoredExperiment = { ...ex, photos: (ex.photos ?? []).filter((p) => p.id !== photoId) }
+    // Never uploaded? Then just drop the queued upload.
+    const queued = queue.find((o) => o.kind === 'photo' && o.row.id === photoId && o !== inFlight)
+    if (queued) {
+      version++
+      set({ experiments: state.experiments.map((e) => (e.id === id ? next : e)) })
+      setQueue(queue.filter((o) => o !== queued))
+      persist()
+      return
+    }
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? next : e)) }, () => [
+      { kind: 'unphoto', id: photoId, paths: [photo.path, photo.thumbPath] },
+    ])
+  },
+
+  /** Picture habits: today's note. The photos decide done or missed; the note rides along. */
+  saveNote(id: string, note: string, today: DateKey) {
+    const ex = find(id)
+    if (!ex || ex.tracking !== 'picture' || ex.decision) return
+    const a = analyze(ex, today)
+    if (!a.dueToday || (ex.logs[today]?.note ?? '') === note.trim()) return
+    const done = a.loggedToday
+    const logs = { ...ex.logs, [today]: { done, note: note.trim() } }
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? { ...e, logs } : e)) }, () => [
+      { kind: 'log', row: logToRow(id, today, done, note) },
+    ])
+  },
+
+  /** A photo's image as a URL to show: from the phone if it's here, else a signed URL from the bucket. */
+  async photoUrl(photo: StoredPhoto, size: 'thumb' | 'full'): Promise<string | null> {
+    const local = await photoBlobs.get(photo.id)
+    // Thumbnail: the phone's copy if there is one (it's kept after upload, so days show offline).
+    if (size === 'thumb' && (local?.thumb ?? local?.full)) return URL.createObjectURL((local!.thumb ?? local!.full)!)
+    // Full size: the phone's full copy only exists until it uploads; after that, the bucket's.
+    if (size === 'full' && local?.full) return URL.createObjectURL(local.full)
+    const path = size === 'thumb' ? photo.thumbPath : photo.path
+    const cached = signedUrls.get(path)
+    if (cached && cached.until > Date.now()) return cached.url
+    const url = mode === 'live' && backend ? await signedUrlBatch(path) : undefined
+    if (url) return url
+    // Offline or no server: a full-size view falls back to the thumbnail rather than nothing.
+    if (size === 'full' && local?.thumb) return URL.createObjectURL(local.thumb)
+    return null
+  },
+
+  /** Keep a thumbnail on the phone once it's been seen, so the day still shows offline. */
+  rememberThumb(photoId: string, thumb: Blob) {
+    void photoBlobs.put(photoId, { thumb })
   },
 
   /** Keep or drop at the end of the trial. After this, tracking stops. */

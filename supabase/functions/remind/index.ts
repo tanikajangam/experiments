@@ -36,7 +36,10 @@ interface ExperimentRow {
   title: string
   schedule_days: number[]
   start_date: string
+  tracking: 'check' | 'picture'
+  photo_target: number | null
   logs: { day: string; done: boolean }[] | null
+  photos: { day: string; added_on: string }[] | null
 }
 
 Deno.serve(async (req) => {
@@ -64,7 +67,7 @@ Deno.serve(async (req) => {
 
     const { data: rows, error: exError } = await db
       .from('experiments')
-      .select('id, title, schedule_days, start_date, logs(day, done)')
+      .select('id, title, schedule_days, start_date, tracking, photo_target, logs(day, done), photos(day, added_on)')
       .eq('user_id', p.id)
     if (exError) {
       summary.failed++
@@ -75,6 +78,10 @@ Deno.serve(async (req) => {
       title: r.title,
       scheduleDays: r.schedule_days,
       startDate: r.start_date,
+      tracking: r.tracking,
+      // Picture habits: the photos are the log (consistency.ts dayLog), so a met target isn't nagged.
+      photoTarget: r.photo_target ?? undefined,
+      photos: (r.photos ?? []).map((p) => ({ day: p.day, addedOn: p.added_on })),
       logs: Object.fromEntries((r.logs ?? []).map((l) => [l.day, { done: l.done }])),
     }))
     const titles = toLog(experiments, today)

@@ -16,7 +16,10 @@ export interface ExportFile {
     where: string
     why: string
     tracking: string
-    logs: { day: DateKey; done: boolean; note: string }[]
+    photoTarget: number | null
+    logs: { day: DateKey; done: boolean; note: string; loggedNextMorning?: boolean }[]
+    /** Picture habits: each photo's record. The images themselves stay in the photos bucket. */
+    photos: { day: DateKey; addedOn: DateKey; takenAt: string | null; source: string; file: string }[]
     decision: { outcome: 'keep' | 'drop'; date: DateKey; summary: string; answers: unknown } | null
   }[]
 }
@@ -36,9 +39,11 @@ export function buildExport(state: Pick<AppState, 'experiments' | 'reminder'>, n
       where: ex.where ?? '',
       why: ex.why ?? '',
       tracking: ex.tracking ?? 'check',
+      photoTarget: ex.tracking === 'picture' ? (ex.photoTarget ?? 1) : null,
+      photos: (ex.photos ?? []).map((p) => ({ day: p.day, addedOn: p.addedOn, takenAt: p.takenAt, source: p.source, file: p.path })),
       logs: Object.entries(ex.logs)
         .sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([day, l]) => ({ day, done: l.done, note: l.note ?? '' })),
+        .map(([day, l]) => ({ day, done: l.done, note: l.note ?? '', ...(l.late ? { loggedNextMorning: true } : {}) })),
       decision: ex.decision
         ? { outcome: ex.decision.outcome, date: ex.decision.date, summary: ex.decision.summary ?? '', answers: ex.decision.answers ?? null }
         : null,

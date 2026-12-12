@@ -18,6 +18,8 @@ export type Tier = 'new' | 'inconsistent' | 'semi' | 'mature'
 export interface DayLog {
   done: boolean
   note?: string
+  /** Logged the next morning, in the grace period (see canLogYesterday). */
+  late?: boolean
 }
 
 export interface Decision {
@@ -26,16 +28,28 @@ export interface Decision {
   summary?: string
 }
 
+/** A photo, as far as the maths cares: the day it was taken and the day it was added to the app. */
+export interface PhotoMark {
+  day: DateKey
+  addedOn: DateKey
+}
+
 export interface Experiment {
   id: string
   title: string
   /** Days of the week it is due, 0 = Sunday. */
   scheduleDays: Weekday[]
-  /** Day 1 of the trial. */
+  /** Day 1 of the trial. Starting over (an edit) moves this to that day. */
   startDate: DateKey
+  /** The day the experiment was first created. Starting over doesn't change it. Missing on old copies. */
+  createdOn?: DateKey
   where?: string
   why?: string
   tracking?: 'check' | 'picture'
+  /** Picture habits: photos per scheduled day that make it done (1–6). Set once, at the start. */
+  photoTarget?: number
+  /** Picture habits: the photos. */
+  photos?: PhotoMark[]
   logs: Record<DateKey, DayLog>
   decision?: Decision | null
 }
@@ -44,7 +58,9 @@ export interface Experiment {
 export const TRIAL_DAYS = 65
 /** The sliding window: the last 7 resolved scheduled days. */
 export const WINDOW = 7
-/** At most 3 new experiments may start per calendar week (Monday start). */
+/** Until 12 pm, yesterday can still be logged if it was left blank. */
+export const GRACE_UNTIL_MINUTES = 12 * 60
+/** At most 3 new experiments may start per calendar week (Monday start). Starting one over isn't new. */
 export const WEEKLY_START_LIMIT = 3
 
 // ---------------------------------------------------------------------------
@@ -143,11 +159,70 @@ export function occasions(ex: Experiment, today: DateKey): DateKey[] {
 }
 
 /**
+ * The grace period: until noon, a check-in habit's yesterday can be logged if it was a scheduled day of
+ * the trial and was left blank. Only a blank day: a logged "no" never becomes yes, and nothing older
+ * than yesterday can be touched. Picture habits are left out (a photo counts only on its own day).
+ * Returns yesterday's date when it can be logged, else null. `minutesNow` is local minutes after midnight.
+ */
+export function canLogYesterday(ex: Experiment, today: DateKey, minutesNow: number): DateKey | null {
+  if (minutesNow >= GRACE_UNTIL_MINUTES || ex.tracking === 'picture' || ex.decision) return null
+  const y = addDays(today, -1)
+  if (y < ex.startDate || y > lastDay(ex) || !isDue(ex, y) || ex.logs[y]) return null
+  return y
+}
+
+/**
+ * Logs from before day 1: what was saved before the experiment was started over (the old rule). They
+ * never count; they're kept so you can see what didn't work. Notes newest first.
+ */
+export function earlierLogs(ex: Experiment): { yes: number; no: number; first: DateKey | null; notes: { day: DateKey; done: boolean; text: string }[] } {
+  const days = Object.keys(ex.logs)
+    .filter((d) => d < ex.startDate)
+    .sort()
+  return {
+    yes: days.filter((d) => ex.logs[d].done).length,
+    no: days.filter((d) => !ex.logs[d].done).length,
+    first: days[0] ?? null,
+    notes: days
+      .filter((d) => ex.logs[d].note?.trim())
+      .reverse()
+      .map((d) => ({ day: d, done: ex.logs[d].done, text: ex.logs[d].note!.trim() })),
+  }
+}
+
+/** Picture habits: photos on a day, all of them (shown with the day, even late ones). */
+export function photosOn(ex: Experiment, day: DateKey): number {
+  return (ex.photos ?? []).filter((p) => p.day === day).length
+}
+
+/**
+ * Picture habits: photos that count toward a day. Only those taken that day and added to the app on
+ * that same day, because the day closes at midnight and a late photo never rewrites the record.
+ */
+export function photosCounted(ex: Experiment, day: DateKey): number {
+  return (ex.photos ?? []).filter((p) => p.day === day && p.addedOn === day).length
+}
+
+export function photoTarget(ex: Experiment): number {
+  return Math.min(6, Math.max(1, ex.photoTarget ?? 1))
+}
+
+/**
+ * The day's log as the rules read it. Check-in: what was logged. Picture: done once the photos that
+ * count reach the target; until then nothing, so a past day is missed and today is pending, exactly
+ * like a check-in day with no log. Every rule below reads days through this.
+ */
+export function dayLog(ex: Experiment, day: DateKey): DayLog | undefined {
+  if (ex.tracking !== 'picture') return ex.logs[day]
+  return photosCounted(ex, day) >= photoTarget(ex) ? { done: true, note: ex.logs[day]?.note ?? '' } : undefined
+}
+
+/**
  * A scheduled day is done if logged yes, missed if logged no, missed if it is in the past
- * with no log, and pending if it is today with no log.
+ * with no log, and pending if it is today with no log. (Picture habits: see dayLog.)
  */
 export function status(ex: Experiment, day: DateKey, today: DateKey): DayStatus {
-  const log = ex.logs[day]
+  const log = dayLog(ex, day)
   if (log) return log.done ? 'done' : 'missed'
   return day < today ? 'missed' : 'pending'
 }
@@ -234,6 +309,8 @@ export interface Note {
   day: DateKey
   result: 'done' | 'missed'
   text: string
+  /** Logged the next morning. */
+  late?: boolean
 }
 
 export interface Analysis {
@@ -265,6 +342,8 @@ export interface Analysis {
   /** Longest run of done days. */
   best: number
   doneTotal: number
+  /** Resolved days that were logged the next morning, in the grace period. */
+  lateTotal: number
   dueTotal: number
   /** Done over all resolved days, e.g. '84%', or '—' before anything is tracked. */
   overallPct: string
@@ -272,6 +351,15 @@ export interface Analysis {
   dueToday: boolean
   loggedToday: boolean
   todayResult: 'Yes' | 'No' | ''
+  /** Picture habit: photos log it, not Yes/No. */
+  picture: boolean
+  /** Picture habit: photos per day that make it done. */
+  photoTarget: number
+  /** Picture habit: photos that count toward today so far (for the "2/3" counter). */
+  photosToday: number
+  /** Picture habit: all photos, and on how many days ("41 photos over 14 days"). */
+  photoCount: number
+  photoDays: number
   /** Due today, not logged yet, trial still running. */
   dueNow: boolean
   notDue: boolean
@@ -328,7 +416,7 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
   const rawDay = daysBetween(ex.startDate, today) + 1
   const dayNum = Math.min(TRIAL_DAYS, rawDay)
   const final = lastDay(ex)
-  const complete = rawDay > TRIAL_DAYS || !!ex.logs[final]
+  const complete = rawDay > TRIAL_DAYS || !!dayLog(ex, final)
   const finalDay = final === today && !complete
   const phase: Analysis['phase'] = complete
     ? 'Decision'
@@ -355,7 +443,7 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
     }
   })
 
-  const todayLog = ex.logs[today]
+  const todayLog = dayLog(ex, today)
   const dueToday = all.some((o) => o.day === today)
   const loggedToday = !!todayLog
   const dueNow = dueToday && !loggedToday && !complete
@@ -367,7 +455,7 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
     .filter((o) => ex.logs[o.day]?.note)
     .slice(-3)
     .reverse()
-    .map((o) => ({ day: o.day, result: ex.logs[o.day].done ? 'done' : 'missed', text: ex.logs[o.day].note! }))
+    .map((o) => ({ day: o.day, result: o.status === 'done' ? 'done' : 'missed', text: ex.logs[o.day].note!, ...(ex.logs[o.day].late ? { late: true } : {}) }))
 
   const standing = isNew ? `${resolved.length}/${WINDOW}` : `${pct}%`
 
@@ -406,12 +494,18 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
             : '',
     best,
     doneTotal,
+    lateTotal: resolved.filter((o) => ex.logs[o.day]?.late).length,
     dueTotal: resolved.length,
     overallPct: resolved.length ? `${Math.round((100 * doneTotal) / resolved.length)}%` : '—',
     trend,
     dueToday,
     loggedToday,
     todayResult: todayLog ? (todayLog.done ? 'Yes' : 'No') : '',
+    picture: ex.tracking === 'picture',
+    photoTarget: photoTarget(ex),
+    photosToday: photosCounted(ex, today),
+    photoCount: (ex.photos ?? []).length,
+    photoDays: new Set((ex.photos ?? []).map((p) => p.day)).size,
     dueNow,
     notDue,
     finalDay,
@@ -454,11 +548,11 @@ export function logPreview(a: Analysis, choice: boolean | null): { isNew: boolea
 
 /** How many experiments started this calendar week (Monday start), and whether another may start. */
 export function weeklyStarts(
-  exps: Pick<Experiment, 'startDate'>[],
+  exps: Pick<Experiment, 'startDate' | 'createdOn'>[],
   today: DateKey,
 ): { started: number; limitReached: boolean; nextWeekStart: DateKey; line: string } {
   const ws = weekStart(today)
-  const started = exps.filter((e) => e.startDate >= ws).length
+  const started = exps.filter((e) => (e.createdOn ?? e.startDate) >= ws).length
   const limitReached = started >= WEEKLY_START_LIMIT
   const nextWeekStart = addDays(ws, 7)
   return {

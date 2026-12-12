@@ -1,0 +1,216 @@
+// Step 7: picture habits, from the store to the screens. Photo processing is faked (jsdom has no canvas).
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App.tsx'
+import { addDays, analyze } from './lib/consistency.ts'
+import type { ProcessedPhoto } from './lib/image.ts'
+import { photoProcessor } from './photos.tsx'
+import { PhotoReview } from './screens/PhotoReview.tsx'
+import { store, type NewPhoto, type StoredExperiment } from './store.ts'
+import { fakeBackend, fakeCache, settle } from './test/fakes.ts'
+
+const TODAY = '2026-11-10'
+let n = 0
+const shot = (day = TODAY, extra: Partial<NewPhoto> = {}): NewPhoto => ({
+  full: new Blob(['full']),
+  thumb: new Blob(['thumb']),
+  bytes: 4,
+  sha256: `hash-${++n}`,
+  day,
+  takenAt: `${day}T12:00:00`,
+  source: 'camera',
+  ...extra,
+})
+
+const meals = (over: Partial<StoredExperiment> = {}): StoredExperiment => ({
+  id: 'meals-pic',
+  title: 'Eat 3 meals a day',
+  scheduleDays: [0, 1, 2, 3, 4, 5, 6],
+  startDate: '2026-11-02',
+  tracking: 'picture',
+  photoTarget: 3,
+  photos: [],
+  logs: {},
+  ...over,
+})
+const ex = () => store.getState().experiments.find((e) => e.id === 'meals-pic')!
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 10, 10, 12, 0))
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'UTC' } as Intl.ResolvedDateTimeFormatOptions)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  window.history.replaceState(null, '', '/')
+  window.scrollTo = () => {}
+  URL.createObjectURL = () => 'blob:test'
+  URL.revokeObjectURL = () => {}
+  store.reset({ experiments: [meals()] })
+})
+
+describe('photos: the store', () => {
+  it('each camera photo ticks the counter; the third makes today done', async () => {
+    await store.addPhotos('meals-pic', [shot(), shot()], TODAY)
+    expect(analyze(ex(), TODAY)).toMatchObject({ photosToday: 2, loggedToday: false })
+    const r = await store.addPhotos('meals-pic', [shot()], TODAY)
+    expect(analyze(ex(), TODAY)).toMatchObject({ photosToday: 3, loggedToday: true })
+    expect(r).toMatchObject({ added: 1, celebrate: false })
+  })
+
+  it('the same photo twice is skipped', async () => {
+    const p = shot()
+    await store.addPhotos('meals-pic', [p], TODAY)
+    expect(await store.addPhotos('meals-pic', [{ ...p }], TODAY)).toMatchObject({ added: 0, skipped: 1 })
+    expect(ex().photos).toHaveLength(1)
+  })
+
+  it('a late upload is kept with its day but never turns the miss into done', async () => {
+    await store.addPhotos('meals-pic', [shot('2026-11-09'), shot('2026-11-09'), shot('2026-11-09')], TODAY)
+    expect(ex().photos!.filter((p) => p.day === '2026-11-09')).toHaveLength(3)
+    expect(analyze(ex(), TODAY).resolved.find((o) => o.day === '2026-11-09')?.status).toBe('missed')
+  })
+
+  it('deleting a photo recounts the day', async () => {
+    await store.addPhotos('meals-pic', [shot(), shot(), shot()], TODAY)
+    store.deletePhoto('meals-pic', ex().photos![0].id)
+    expect(analyze(ex(), TODAY)).toMatchObject({ photosToday: 2, loggedToday: false })
+  })
+
+  it('after the decision, photos can’t be added or deleted', async () => {
+    await store.addPhotos('meals-pic', [shot()], TODAY)
+    const kept = ex().photos![0]
+    store.reset({ experiments: [{ ...ex(), decision: { outcome: 'keep', date: TODAY } }] })
+    expect(await store.addPhotos('meals-pic', [shot()], TODAY)).toBeNull()
+    store.deletePhoto('meals-pic', kept.id)
+    expect(ex().photos).toEqual([kept])
+  })
+
+  it('meeting the target on day 65 opens the celebration', async () => {
+    store.reset({ experiments: [meals({ startDate: addDays(TODAY, -64) })] })
+    expect((await store.addPhotos('meals-pic', [shot(), shot()], TODAY))?.celebrate).toBe(false)
+    expect((await store.addPhotos('meals-pic', [shot()], TODAY))?.celebrate).toBe(true)
+  })
+
+  it('the note rides along: saved with today, done follows the photos', async () => {
+    await store.addPhotos('meals-pic', [shot(), shot(), shot()], TODAY)
+    store.saveNote('meals-pic', 'Lunch at my desk.', TODAY)
+    expect(ex().logs[TODAY]).toEqual({ done: true, note: 'Lunch at my desk.' })
+  })
+})
+
+describe('photos: sync', () => {
+  const loaded = { experiments: [], profile: { timezone: 'UTC', reminder_on: true, reminder_time: '20:00:00' } }
+
+  it('offline: photos wait on the phone with their images, then upload with them', async () => {
+    const { fake, backend } = fakeBackend({ loaded })
+    await store.start(backend, fakeCache())
+    const id = store.createExperiment({ title: 'Eat 3 meals a day', days: [0, 1, 2, 3, 4, 5, 6], where: '', why: '', tracking: 'picture', photoTarget: 3 }, TODAY)!
+    fake.online = false
+    await store.addPhotos(id, [shot(), shot()], TODAY)
+    await settle()
+    expect(store.getState().pending).toBe(3) // the experiment and two photos
+    fake.online = true
+    fake.loaded = { ...loaded, experiments: [] }
+    await store.sync()
+    expect(fake.uploads).toEqual([expect.objectContaining({ hasFiles: true }), expect.objectContaining({ hasFiles: true })])
+    const photoOps = fake.sent.filter((o) => o.kind === 'photo')
+    expect(photoOps[0]).toMatchObject({ row: { experiment_id: id, day: TODAY, added_on: TODAY, source: 'camera' } })
+    expect((photoOps[0] as { row: { path: string } }).row.path).toMatch(new RegExp(`^u1/${id}/${TODAY}/.+\\.jpg$`))
+  })
+
+  it('after upload, the full-size view comes from the bucket, not the phone’s thumbnail', async () => {
+    const { fake, backend } = fakeBackend({ loaded })
+    await store.start(backend, fakeCache())
+    const id = store.createExperiment({ title: 'Meals', days: [0, 1, 2, 3, 4, 5, 6], where: '', why: '', tracking: 'picture', photoTarget: 1 }, TODAY)!
+    await store.addPhotos(id, [shot()], TODAY)
+    await vi.waitFor(() => expect(fake.uploads).toHaveLength(1)) // sent by the write itself, no reload
+    await settle()
+    const photo = store.getState().experiments.find((e) => e.id === id)!.photos![0]
+    expect(await store.photoUrl(photo, 'full')).toBe(`https://signed.example/${photo.path}`)
+    expect(await store.photoUrl(photo, 'thumb')).toBe('blob:test') // the thumbnail stays on the phone
+  })
+
+  it('deleting a photo that never uploaded just drops the upload', async () => {
+    const { fake, backend } = fakeBackend({ loaded })
+    await store.start(backend, fakeCache())
+    const id = store.createExperiment({ title: 'Meals', days: [0, 1, 2, 3, 4, 5, 6], where: '', why: '', tracking: 'picture', photoTarget: 1 }, TODAY)!
+    fake.online = false
+    await store.addPhotos(id, [shot()], TODAY)
+    const photoId = store.getState().experiments.find((e) => e.id === id)!.photos![0].id
+    store.deletePhoto(id, photoId)
+    fake.online = true
+    await store.sync()
+    expect(fake.sent.map((o) => o.kind)).toEqual(['experiment'])
+  })
+})
+
+describe('photos: the screens', () => {
+  const fakeProcessed = (takenAt: string | null, hash: string): ProcessedPhoto => ({ full: new Blob(['f']), thumb: new Blob(['t']), bytes: 1, sha256: hash, takenAt })
+
+  it('Home: a picture habit shows the camera and "0/3 photos"; a photo ticks it', async () => {
+    photoProcessor.current = async () => fakeProcessed(`${TODAY}T08:00:00`, `h-${++n}`)
+    render(<App />)
+    expect(screen.getByText(/0\/3 photos/)).toBeInTheDocument()
+    const input = screen.getByTestId('photo-input-camera') as HTMLInputElement
+    fireEvent.click(screen.getByRole('button', { name: 'Take a photo: Eat 3 meals a day' }))
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } })
+    })
+    await waitFor(() => expect(screen.getByText(/1\/3 photos/)).toBeInTheDocument())
+  })
+
+  it('New Experiment: Picture with 3 photos a day', () => {
+    store.reset({ experiments: [] , firstRun: true })
+    window.history.replaceState(null, '', '/?screen=create&firstRun=1')
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('Experiment title'), { target: { value: 'Eat 3 meals a day' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Picture' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More photos a day' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More photos a day' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start experiment' }))
+    expect(store.getState().experiments[0]).toMatchObject({ tracking: 'picture', photoTarget: 3, photos: [] })
+  })
+
+  it('review sheet: says what each day becomes before saving, and asks for a day for undated photos', () => {
+    const onSave = vi.fn()
+    const a = analyze(meals(), TODAY)
+    render(
+      <PhotoReview
+        a={a}
+        today={TODAY}
+        picked={[
+          { ...fakeProcessed(`${TODAY}T08:00:00`, 'a'), day: TODAY },
+          { ...fakeProcessed('2026-11-09T19:00:00', 'b'), day: '2026-11-09' },
+          { ...fakeProcessed(null, 'c'), day: null },
+        ]}
+        onCancel={() => {}}
+        onSave={onSave}
+      />,
+    )
+    const list = within(screen.getByRole('list', { name: 'Photos by day' }))
+    // The undated photo goes on today unless another day is picked, so today counts it for now.
+    expect(list.getByText(/Tue, Nov 10/).parentElement).toHaveTextContent('2 photos · 2/3 so far')
+    expect(list.getByText(/Mon, Nov 9/).parentElement).toHaveTextContent('1 photo · stays missed')
+    expect(screen.getByText(/No date · 1 photo/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Day for photos with no date'), { target: { value: '2026-11-08' } })
+    expect(list.getByText(/Tue, Nov 10/).parentElement).toHaveTextContent('1 photo · 1/3 so far')
+    expect(screen.getByText('Sun, Nov 8 with these: stays missed')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save photos' }))
+    expect(onSave.mock.calls[0][0].map((p: { day: string }) => p.day)).toEqual([TODAY, '2026-11-09', '2026-11-08'])
+  })
+
+  it('Analysis: a grid of day collages; a missed day with photos shows its count in orange', async () => {
+    await store.addPhotos('meals-pic', [shot('2026-11-09'), shot('2026-11-09')], TODAY) // late, so 9 Nov stays missed
+    await store.addPhotos('meals-pic', [shot(), shot(), shot()], TODAY)
+    window.history.replaceState(null, '', '/')
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: /^Eat 3 meals a day,/ }))
+    expect(screen.getByText('5 photos over 2 days')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mon, Nov 9, 2 photos, missed' })).toHaveTextContent('Nov 9 · 0/3')
+    fireEvent.click(screen.getByRole('button', { name: 'Tue, Nov 10, 3 photos' }))
+    expect(screen.getByText('Done · 3/3')).toBeInTheDocument()
+    // Delete asks once, then deletes; the day recounts.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete photo' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Tap again to delete this photo' }))
+    expect(screen.getByText('2/3 so far')).toBeInTheDocument()
+  })
+})

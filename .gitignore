@@ -9,3 +9,4 @@ dev-dist
 *.tsbuildinfo
 .playwright-mcp
 supabase/.temp
+backups

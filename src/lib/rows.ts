@@ -1,7 +1,7 @@
-// Translation between the app's shapes and the Supabase tables (supabase/migrations/0001_init.sql).
+// Translation between the app's shapes and the Supabase tables (supabase/migrations/).
 // Pure: no Supabase client, no clock.
-import type { Reminder, StoredExperiment } from '../store.ts'
-import type { DateKey } from './consistency.ts'
+import type { Reminder, StoredExperiment, StoredPhoto } from '../store.ts'
+import { localDateKey, type DateKey } from './consistency.ts'
 import { summarize, type DecideAnswers } from './decision.ts'
 
 export interface ExperimentRow {
@@ -12,7 +12,22 @@ export interface ExperimentRow {
   why_note: string | null
   schedule_days: number[]
   tracking: 'check' | 'picture'
+  photo_target: number | null
   start_date: DateKey
+}
+
+export interface PhotoRow {
+  id: string
+  experiment_id: string
+  day: DateKey
+  added_on: DateKey
+  /** Local wall-clock time from EXIF, 'YYYY-MM-DDTHH:MM:SS', or null. */
+  taken_at: string | null
+  source: 'camera' | 'upload'
+  path: string
+  thumb_path: string
+  bytes: number
+  sha256: string
 }
 
 export interface LogRow {
@@ -45,8 +60,13 @@ export interface ProfileRow {
 }
 
 /** What a load returns: experiments with their logs and decision embedded. */
-export interface LoadedExperiment extends Omit<ExperimentRow, 'user_id'> {
-  logs: Omit<LogRow, 'experiment_id'>[] | null
+export interface LoadedExperiment extends Omit<ExperimentRow, 'user_id' | 'photo_target'> {
+  /** When the row was first written (set by the server, never sent back). */
+  created_at?: string | null
+  photo_target?: number | null
+  /** logged_at: when the row was first written, which shows a log made the next morning. */
+  logs: (Omit<LogRow, 'experiment_id'> & { logged_at?: string | null })[] | null
+  photos?: Omit<PhotoRow, 'experiment_id'>[] | null
   /** PostgREST embeds a one-to-one table as an object, but may send an array. */
   decisions: DecisionRow | DecisionRow[] | null
 }
@@ -64,6 +84,7 @@ export function experimentToRow(ex: StoredExperiment, userId: string): Experimen
     why_note: blankToNull(ex.why),
     schedule_days: [...ex.scheduleDays],
     tracking: ex.tracking ?? 'check',
+    photo_target: ex.tracking === 'picture' ? (ex.photoTarget ?? 1) : null,
     start_date: ex.startDate,
   }
 }
@@ -86,9 +107,13 @@ export function decisionToRow(experimentId: string, outcome: 'keep' | 'drop', an
   }
 }
 
-export function experimentFromRow(row: LoadedExperiment): StoredExperiment {
+/** `timeZone` turns the server's created_at into the user's local day (for the 3-a-week limit). */
+export function experimentFromRow(row: LoadedExperiment, timeZone = 'UTC'): StoredExperiment {
   const logs: StoredExperiment['logs'] = {}
-  for (const l of row.logs ?? []) logs[l.day] = { done: l.done, note: l.note ?? '' }
+  for (const l of row.logs ?? []) {
+    const late = !!l.logged_at && localDateKey(new Date(l.logged_at), timeZone) > l.day
+    logs[l.day] = { done: l.done, note: l.note ?? '', ...(late ? { late: true } : {}) }
+  }
   const d = Array.isArray(row.decisions) ? (row.decisions[0] ?? null) : row.decisions
   let decision: StoredExperiment['decision'] = null
   if (d) {
@@ -106,9 +131,13 @@ export function experimentFromRow(row: LoadedExperiment): StoredExperiment {
     title: row.title,
     scheduleDays: [...row.schedule_days],
     startDate: row.start_date,
+    ...(row.created_at ? { createdOn: localDateKey(new Date(row.created_at), timeZone) } : {}),
     where: row.where_note ?? '',
     why: row.why_note ?? '',
     tracking: row.tracking,
+    ...(row.tracking === 'picture'
+      ? { photoTarget: row.photo_target ?? 1, photos: (row.photos ?? []).map((p) => photoFromRow(p)).sort(byTaken) }
+      : {}),
     logs,
     decision,
   }
@@ -118,3 +147,46 @@ export function reminderFromProfile(p: Pick<ProfileRow, 'reminder_on' | 'reminde
   if (!p) return DEFAULT_REMINDER
   return { on: p.reminder_on, time: p.reminder_time.slice(0, 5) }
 }
+
+export function photoToRow(experimentId: string, p: StoredPhoto): PhotoRow {
+  return {
+    id: p.id,
+    experiment_id: experimentId,
+    day: p.day,
+    added_on: p.addedOn,
+    taken_at: p.takenAt,
+    source: p.source,
+    path: p.path,
+    thumb_path: p.thumbPath,
+    bytes: p.bytes,
+    sha256: p.sha256,
+  }
+}
+
+export function photoFromRow(r: Omit<PhotoRow, 'experiment_id'>): StoredPhoto {
+  return {
+    id: r.id,
+    day: r.day,
+    addedOn: r.added_on,
+    // Postgres returns 'YYYY-MM-DDTHH:MM:SS' for a timestamp without time zone.
+    takenAt: r.taken_at ? r.taken_at.replace(' ', 'T').slice(0, 19) : null,
+    source: r.source,
+    path: r.path,
+    thumbPath: r.thumb_path,
+    bytes: r.bytes,
+    sha256: r.sha256,
+  }
+}
+
+/** Oldest first: by day, then by time taken (photos with no time last in their day). */
+export function byTaken(a: StoredPhoto, b: StoredPhoto): number {
+  if (a.day !== b.day) return a.day < b.day ? -1 : 1
+  return (a.takenAt ?? '9') < (b.takenAt ?? '9') ? -1 : (a.takenAt ?? '9') > (b.takenAt ?? '9') ? 1 : 0
+}
+
+/** Where a photo's files live in the bucket. The first folder must be the user's id (the storage policy). */
+export function photoPaths(userId: string, experimentId: string, day: DateKey, photoId: string): { path: string; thumbPath: string } {
+  const base = `${userId}/${experimentId}/${day}/${photoId}`
+  return { path: `${base}.jpg`, thumbPath: `${base}_t.jpg` }
+}
+

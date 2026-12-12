@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { analyze, type DateKey } from './lib/consistency.ts'
 import { seed } from './lib/seed.ts'
-import { currentDay, store, useStore } from './store.ts'
+import { currentDay, currentMinutes, store, useStore, type NewPhoto } from './store.ts'
 import { Analysis } from './screens/Analysis.tsx'
 import { Celebrate } from './screens/Celebrate.tsx'
 import { Create } from './screens/Create.tsx'
@@ -10,15 +10,21 @@ import { BLANK_ANSWERS, summarize } from './lib/decision.ts'
 import { exportFileName } from './lib/exportData.ts'
 import { shareFile } from './lib/share.ts'
 import { Decide } from './screens/Decide.tsx'
+import { Edit } from './screens/Edit.tsx'
 import { Home } from './screens/Home.tsx'
 import { Log } from './screens/Log.tsx'
+import { PhotoDay } from './screens/PhotoDay.tsx'
+import { PhotoLog } from './screens/PhotoLog.tsx'
+import { PhotoReview, type PickedPhoto } from './screens/PhotoReview.tsx'
+import { prepare } from './photos.tsx'
+import { photoDay } from './lib/image.ts'
 import { Notice } from './screens/Notice.tsx'
 import { Setup } from './screens/Setup.tsx'
 import { SignIn } from './screens/SignIn.tsx'
 import { Welcome } from './screens/Welcome.tsx'
 import { haptic } from './ui.tsx'
 
-export type Screen = 'welcome' | 'setup' | 'home' | 'create' | 'log' | 'analysis' | 'celebrate' | 'decide'
+export type Screen = 'welcome' | 'setup' | 'home' | 'create' | 'log' | 'analysis' | 'celebrate' | 'decide' | 'photoday' | 'review' | 'edit'
 const SCREENS: Screen[] = ['welcome', 'setup', 'home', 'create', 'log', 'analysis', 'celebrate', 'decide']
 
 interface Nav {
@@ -30,6 +36,11 @@ interface Nav {
   /** The Home row text right after a log, e.g. "43% → 29%". */
   flash: { id: string; text: string } | null
   dialOpen: boolean
+  /** Picture habits: the day open in the day view, and photos waiting on the review sheet. */
+  photoDay: DateKey | null
+  review: PickedPhoto[] | null
+  /** Where the day view and review sheet go back to. */
+  photoReturn: 'log' | 'analysis'
 }
 
 /** True when the URL asks for a start-screen link: the app then runs on seed data, in memory only. */
@@ -47,7 +58,17 @@ function startFromUrl(today: DateKey): Nav {
   const params = new URLSearchParams(window.location.search)
   const asked = params.get('screen') as Screen | null
   const start: Screen = asked && SCREENS.includes(asked) ? asked : 'home'
-  const nav: Nav = { screen: start, selectedId: 'meals', logReturn: 'home', logPreset: null, flash: null, dialOpen: params.get('dial') === '1' }
+  const nav: Nav = {
+    screen: start,
+    selectedId: 'meals',
+    logReturn: 'home',
+    logPreset: null,
+    flash: null,
+    dialOpen: params.get('dial') === '1',
+    photoDay: null,
+    review: null,
+    photoReturn: 'log',
+  }
   if (!isDemoLink()) return nav
 
   const firstRun = params.get('firstRun') === '1' || start === 'welcome' || start === 'setup'
@@ -109,6 +130,27 @@ export default function App() {
     if (preset === false && ex && !ex.logs[today]) haptic('no')
     go({ screen: 'log', selectedId: id, logReturn: ret, logPreset: preset })
   }
+  /**
+   * Picture habits: photos in. From the camera they go on today. From the library each goes on the day it
+   * was taken, after the review sheet shows what that does to each day.
+   */
+  const addPhotos = async (id: string, files: File[], mode: 'camera' | 'library', ret: Screen) => {
+    const { ok, failed } = await prepare(files)
+    if (failed) store.notify(`Couldn’t read ${failed === 1 ? 'one photo' : `${failed} photos`}. Try a JPEG or a photo from the camera.`)
+    if (ok.length === 0) return
+    if (mode === 'library') {
+      return go({ screen: 'review', selectedId: id, review: ok.map((p) => ({ ...p, day: photoDay(p.takenAt, today) })), photoReturn: ret === 'analysis' ? 'analysis' : 'log' })
+    }
+    await savePhotos(id, ok.map((p) => ({ ...p, day: today, source: 'camera' as const })), ret)
+  }
+  const savePhotos = async (id: string, photos: NewPhoto[], ret: Screen) => {
+    const result = await store.addPhotos(id, photos, today)
+    if (!result) return
+    if (result.skipped) store.notify(`${result.skipped === 1 ? 'That photo was' : `${result.skipped} photos were`} already added, so skipped.`)
+    if (result.added) haptic(result.celebrate ? 'celebrate' : 'yes')
+    go({ screen: result.celebrate ? 'celebrate' : ret, selectedId: id, flash: result.added ? { id, text: result.flash } : nav.flash, review: null })
+  }
+
   const writeLog = (id: string, done: boolean, note: string, ret: 'home' | 'analysis') => {
     const result = store.writeLog(id, done, note, today)
     if (!result) return go({ screen: ret })
@@ -143,7 +185,7 @@ export default function App() {
   }
 
   // Screens that need a selected experiment fall back to Home if there isn't one.
-  const needsSel = nav.screen === 'log' || nav.screen === 'analysis' || nav.screen === 'celebrate' || nav.screen === 'decide' || nav.screen === 'setup'
+  const needsSel = ['log', 'analysis', 'celebrate', 'decide', 'setup', 'photoday', 'review', 'edit'].includes(nav.screen)
   // No experiments yet (and not partway through the first-run flow): show Welcome.
   const screen = experiments.length === 0 && !firstRun ? 'welcome' : needsSel && !sel ? 'home' : nav.screen
 
@@ -183,6 +225,26 @@ export default function App() {
       )
     case 'log': {
       const log = sel!.ex.logs[today]
+      if (sel!.picture) {
+        const id = sel!.ex.id
+        return (
+          <div className="app">
+            <PhotoLog
+              key={id}
+              a={sel!}
+              today={today}
+              initialNote={log?.note ?? ''}
+              onPhotos={(files, mode) => addPhotos(id, files, mode, 'log')}
+              onOpenPhoto={() => go({ screen: 'photoday', photoDay: today, photoReturn: 'log' })}
+              onNote={(note) => store.saveNote(id, note, today)}
+              onBack={(note) => {
+                store.saveNote(id, note, today)
+                go({ screen: nav.logReturn })
+              }}
+            />
+          </div>
+        )
+      }
       return (
         <div className="app">
           <Log
@@ -211,9 +273,64 @@ export default function App() {
             onLog={() => openLog(sel!.ex.id, 'analysis')}
             onDecide={() => openDecide(sel!.ex.id)}
             onExport={() => shareFile(exportFileName(today), store.exportJson())}
+            onEdit={() => go({ screen: 'edit' })}
+            onOpenDay={(day) => go({ screen: 'photoday', photoDay: day, photoReturn: 'analysis' })}
+            today={today}
           />
         </div>
       )
+    case 'edit': {
+      const id = sel!.ex.id
+      return (
+        <div className="app">
+          <Edit
+            key={id}
+            a={sel!}
+            today={today}
+            onBack={() => go({ screen: 'analysis' })}
+            onSave={(edit) => {
+              if (store.editExperiment(id, edit, today)) haptic('tap')
+              go({ screen: 'analysis', flash: null })
+            }}
+            onRemove={() => {
+              store.removeExperiment(id)
+              go({ screen: 'home', flash: null })
+            }}
+          />
+        </div>
+      )
+    }
+    case 'photoday': {
+      const id = sel!.ex.id
+      return (
+        <div className="app">
+          <PhotoDay
+            key={`${id}-${nav.photoDay}`}
+            a={sel!}
+            day={nav.photoDay ?? today}
+            today={today}
+            onBack={() => go({ screen: nav.photoReturn })}
+            onDelete={(photoId) => store.deletePhoto(id, photoId)}
+            onCamera={() => go({ screen: 'log', logReturn: nav.photoReturn === 'analysis' ? 'analysis' : nav.logReturn })}
+          />
+        </div>
+      )
+    }
+    case 'review': {
+      const id = sel!.ex.id
+      return (
+        <div className="app">
+          <PhotoReview
+            key={id}
+            a={sel!}
+            today={today}
+            picked={nav.review ?? []}
+            onCancel={() => go({ screen: nav.photoReturn, review: null })}
+            onSave={(photos) => void savePhotos(id, photos.map((p) => ({ ...p, source: 'upload' as const })), nav.photoReturn)}
+          />
+        </div>
+      )
+    }
     case 'celebrate':
       return (
         <div className="app">
@@ -251,6 +368,12 @@ export default function App() {
             onEdit={(id) => openLog(id, 'home')}
             onDecide={openDecide}
             onCreate={() => go({ screen: 'create' })}
+            onPhotos={(id, files) => addPhotos(id, files, 'camera', 'home')}
+            minutesNow={currentMinutes()}
+            onYesterday={(id, done) => {
+              const result = store.logYesterday(id, done, today, currentMinutes())
+              if (result) haptic(done ? 'yes' : 'tap')
+            }}
           />
         </div>
       )

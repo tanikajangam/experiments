@@ -9,6 +9,7 @@ import {
   logPreview,
   nextDue,
   occasions,
+  photosOn,
   scheduleLabel,
   status,
   tierFor,
@@ -302,5 +303,70 @@ describe('consistency.ts stays pure', () => {
     // It imports nothing at all, so no React and no Supabase.
     expect(source).not.toMatch(/^\s*import\s/m)
     expect(source).not.toMatch(/\bimport\s*\(/)
+  })
+})
+
+describe('picture habits: the photos are the log', () => {
+  // Daily, target 3, started Mon 2 Nov 2026. Today is Tue 10 Nov.
+  const today = '2026-11-10'
+  const pic = (photos: { day: string; addedOn: string }[]): Experiment => ({
+    id: 'meals',
+    title: 'Eat 3 meals a day',
+    scheduleDays: [0, 1, 2, 3, 4, 5, 6],
+    startDate: '2026-11-02',
+    tracking: 'picture',
+    photoTarget: 3,
+    photos,
+    logs: {},
+  })
+  const n = (day: string, count: number, addedOn = day) => Array.from({ length: count }, () => ({ day, addedOn }))
+
+  it('a day is done when its photos reach the target; fewer on a past day is a miss', () => {
+    const ex = pic([...n('2026-11-08', 3), ...n('2026-11-09', 2)])
+    expect(status(ex, '2026-11-08', today)).toBe('done')
+    expect(status(ex, '2026-11-09', today)).toBe('missed')
+  })
+
+  it('today below the target is pending, with a counter; reaching it is done', () => {
+    expect(status(pic(n(today, 2)), today, today)).toBe('pending')
+    expect(analyze(pic(n(today, 2)), today)).toMatchObject({ picture: true, photosToday: 2, photoTarget: 3, dueNow: true })
+    expect(analyze(pic(n(today, 4)), today)).toMatchObject({ loggedToday: true, dueNow: false, todayResult: 'Yes' })
+  })
+
+  it('no backfill: photos taken on a past day but added later never make it done', () => {
+    const ex = pic(n('2026-11-09', 3, today))
+    expect(status(ex, '2026-11-09', today)).toBe('missed')
+    expect(photosOn(ex, '2026-11-09')).toBe(3) // still shown with that day
+  })
+
+  it('a photo taken in the camera app today and added tonight counts for today', () => {
+    expect(status(pic(n(today, 3, today)), today, today)).toBe('done')
+  })
+
+  it('photos on a day that is not scheduled are kept but do not count', () => {
+    const ex = { ...pic(n('2026-11-10', 3)), scheduleDays: [1, 3, 5] } // Tue is not scheduled
+    expect(occasions(ex, today)).not.toContain('2026-11-10')
+    expect(analyze(ex, today)).toMatchObject({ dueToday: false, photoCount: 3, photoDays: 1 })
+  })
+
+  it('the sliding average reads photo days like any other done/missed day', () => {
+    const days = ['2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-08', '2026-11-09']
+    const ex = pic([...n('2026-11-02', 3), ...days.slice(0, 5).flatMap((d) => n(d, 3)), ...n('2026-11-08', 1)])
+    const a = analyze(ex, today)
+    expect(a.tier).toBe('semi') // 2 misses in the last 7 (Nov 8 below target, Nov 9 none)
+    expect(a.pct).toBe(71)
+  })
+
+  it('target met on day 65 completes the trial', () => {
+    const start = '2026-09-07'
+    const final = addDays(start, 64)
+    const ex = { ...pic(n(final, 3)), startDate: start }
+    expect(analyze(ex, final)).toMatchObject({ complete: true, readyToDecide: true })
+    expect(analyze({ ...ex, photos: n(final, 2) }, final)).toMatchObject({ complete: false, finalDay: true })
+  })
+
+  it('a check-in habit ignores photos entirely', () => {
+    const ex: Experiment = { ...pic(n(today, 3)), tracking: 'check' }
+    expect(status(ex, today, today)).toBe('pending')
   })
 })

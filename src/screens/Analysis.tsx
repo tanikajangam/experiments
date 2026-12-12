@@ -1,20 +1,52 @@
 // One experiment in detail: sliding consistency, the 65-day journey, the trend, notes, the decision.
 import type { CSSProperties } from 'react'
-import { WINDOW, formatDay, formatDayShort, scheduleLabel, type Analysis as A } from '../lib/consistency.ts'
-import { BackIcon, C, ease, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar } from '../ui.tsx'
+import { WINDOW, addDays, analyze, earlierLogs, formatDay, formatDayShort, isDue, photosCounted, scheduleLabel, type Analysis as A, type DateKey } from '../lib/consistency.ts'
+import { Collage, photosFor } from '../photos.tsx'
+import type { StoredPhoto } from '../store.ts'
+import { BackIcon, C, PencilIcon, ease, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar } from '../ui.tsx'
 import { segmentColours } from './Home.tsx'
 
 const card: CSSProperties = { display: 'flex', flexDirection: 'column', padding: 16, background: C.card, borderRadius: 16 }
 const cardHead: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }
 
-export function Analysis({ a, onBack, onLog, onDecide, onExport }: { a: A; onBack: () => void; onLog: () => void; onDecide: () => void; onExport: () => void }) {
+export function Analysis({
+  a,
+  onBack,
+  onLog,
+  onDecide,
+  onExport,
+  onEdit,
+  onOpenDay = () => {},
+  today,
+}: {
+  a: A
+  onBack: () => void
+  onLog: () => void
+  onDecide: () => void
+  onExport: () => void
+  /** Opens the edit screen. Hidden once the decision is made. */
+  onEdit?: () => void
+  onOpenDay?: (day: DateKey) => void
+  today: DateKey
+}) {
+  const photos = (a.ex.photos ?? []) as StoredPhoto[]
+  const photoDays = [...new Set(photos.map((p) => p.day))].sort().reverse()
   const n = a.resolved.length
+  const before = earlierLogs(a.ex)
   return (
     <div style={screenRoot}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: '48px 24px 28px', flex: 1 }}>
-        <button onClick={onBack} aria-label="Back to experiments" style={roundIconButton}>
-          <BackIcon />
-        </button>
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <button onClick={onBack} aria-label="Back to experiments" style={roundIconButton}>
+            <BackIcon />
+          </button>
+          {/* Not in the prototype (see CLAUDE.md): change the rule, start over or remove. */}
+          {onEdit && !a.decided && (
+            <button onClick={onEdit} aria-label="Change this experiment" style={{ ...roundIconButton, marginLeft: 0, marginRight: -10 }}>
+              <PencilIcon />
+            </button>
+          )}
+        </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span style={eyebrow}>
@@ -22,6 +54,13 @@ export function Analysis({ a, onBack, onLog, onDecide, onExport }: { a: A; onBac
           </span>
           <h1 style={{ margin: 0, fontSize: 32, fontWeight: 500, lineHeight: 1.15, color: C.ink, textWrap: 'balance' }}>{a.title}</h1>
           {a.ex.why && <span style={{ fontSize: 16, fontStyle: 'italic', lineHeight: 1.35, color: C.ink2, ...serif }}>{a.ex.why}</span>}
+          {a.picture && (
+            <span style={{ fontSize: 13, color: C.ink2 }}>
+              {a.photoCount === 0
+                ? `No photos yet · ${a.photoTarget} a day counts as done`
+                : `${a.photoCount} ${a.photoCount === 1 ? 'photo' : 'photos'} over ${a.photoDays} ${a.photoDays === 1 ? 'day' : 'days'}`}
+            </span>
+          )}
         </div>
 
         <div style={{ ...card, gap: 14 }}>
@@ -91,6 +130,7 @@ export function Analysis({ a, onBack, onLog, onDecide, onExport }: { a: A; onBac
             <span style={{ fontSize: 14, fontWeight: 500 }}>Sliding average over time</span>
             <span style={{ fontSize: 11, color: C.ink2 }}>
               overall {a.overallPct} · {a.doneTotal}/{a.dueTotal}
+              {a.lateTotal > 0 ? ` · ${a.lateTotal} logged next morning` : ''}
             </span>
           </div>
           {a.trend.length > 0 ? (
@@ -125,13 +165,71 @@ export function Analysis({ a, onBack, onLog, onDecide, onExport }: { a: A; onBac
           )}
         </div>
 
+        {a.picture && photoDays.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <span style={{ fontSize: 14, fontWeight: 500 }}>Photos</span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+              {photoDays.map((day) => {
+                const dayPhotos = photosFor(photos, day)
+                const counted = photosCounted(a.ex, day)
+                const scheduled = isDue(a.ex, day) && day >= a.ex.startDate
+                const resolved = analyze(a.ex, addDays(day, 1)).resolved.find((o) => o.day === day)
+                const missed = scheduled && day < today && resolved?.status === 'missed'
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => onOpenDay(day)}
+                    aria-label={`${formatDay(day)}, ${dayPhotos.length} ${dayPhotos.length === 1 ? 'photo' : 'photos'}${missed ? ', missed' : ''}`}
+                    style={{ border: 0, padding: 0, background: 'transparent', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}
+                  >
+                    <Collage photos={dayPhotos} size={104} missed={missed} />
+                    <span style={{ fontSize: 11, color: missed ? C.red : C.ink2 }}>
+                      {formatDayShort(day)} · {missed ? `${counted}/${a.photoTarget}` : dayPhotos.length}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         {a.notes.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <span style={{ fontSize: 14, fontWeight: 500 }}>Notes</span>
-            {a.notes.map((note) => (
+            <span style={{ fontSize: 14, fontWeight: 500 }}>{a.picture ? 'Notes and photos' : 'Notes'}</span>
+            {a.notes.map((note) => {
+              const dayPhotos = a.picture ? photosFor(photos, note.day) : []
+              return (
+                <div key={note.day} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '10px 14px', background: C.card, borderRadius: 14 }}>
+                  {dayPhotos.length > 0 && (
+                    <button type="button" onClick={() => onOpenDay(note.day)} aria-label={`Photos from ${formatDay(note.day)}`} style={{ border: 0, padding: 0, background: 'transparent', cursor: 'pointer' }}>
+                      <Collage photos={dayPhotos} size={56} />
+                    </button>
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                    <span style={{ fontSize: 11, color: C.ink2 }}>
+                      {formatDay(note.day)} · {note.result}
+                      {note.late ? ' · logged next morning' : ''}
+                    </span>
+                    <span style={{ fontSize: 13, lineHeight: 1.4 }}>{note.text}</span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {/* Not in the prototype (see CLAUDE.md): what was logged before the experiment was started over. */}
+        {before.yes + before.no > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <span style={{ fontSize: 14, fontWeight: 500 }}>Before you started over</span>
+            <span style={{ fontSize: 13, lineHeight: 1.4, color: C.ink2 }}>
+              {formatDayShort(before.first!)} to {formatDayShort(addDays(a.ex.startDate, -1))}: {before.yes} done, {before.no} missed. These don’t count now.
+            </span>
+            {before.notes.map((note) => (
               <div key={note.day} style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '10px 14px', background: C.card, borderRadius: 14 }}>
                 <span style={{ fontSize: 11, color: C.ink2 }}>
-                  {formatDay(note.day)} · {note.result}
+                  {formatDay(note.day)} · {note.done ? 'done' : 'missed'}
                 </span>
                 <span style={{ fontSize: 13, lineHeight: 1.4 }}>{note.text}</span>
               </div>
@@ -165,12 +263,14 @@ export function Analysis({ a, onBack, onLog, onDecide, onExport }: { a: A; onBac
       )}
       {a.canEdit && (
         <div style={{ ...stickyBar, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <span style={{ fontSize: 14, color: C.greenText, fontWeight: 500 }}>Logged today: {a.todayResult}</span>
+          <span style={{ fontSize: 14, color: C.greenText, fontWeight: 500 }}>
+            {a.picture ? `Done today · ${a.photosToday}/${a.photoTarget} photos` : `Logged today: ${a.todayResult}`}
+          </span>
           <button
             onClick={onLog}
             style={{ minHeight: 44, padding: '0 20px', borderRadius: 999, border: `1.5px solid ${C.rule}`, background: C.card, color: C.ink, fontSize: 14, cursor: 'pointer' }}
           >
-            Edit
+            {a.picture ? 'Add photos' : 'Edit'}
           </button>
         </div>
       )}

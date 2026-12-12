@@ -1,6 +1,7 @@
 // The prototype's seed data (design/prototype.dc.html, `seed`), built relative to `today`.
 // Used by the tests and, until step 4, by the store.
-import { addDays, occasions, weekday, type DateKey, type Experiment, type Weekday } from './consistency.ts'
+import type { StoredExperiment } from '../store.ts'
+import { addDays, occasions, weekday, type DateKey, type Weekday } from './consistency.ts'
 
 interface SeedNote {
   /** 0 = the most recent past scheduled day, 1 = the one before, … */
@@ -8,7 +9,7 @@ interface SeedNote {
   text: string
 }
 
-export function seed(today: DateKey): Experiment[] {
+export function seed(today: DateKey): StoredExperiment[] {
   const mk = (
     id: string,
     title: string,
@@ -19,8 +20,8 @@ export function seed(today: DateKey): Experiment[] {
     why: string,
     notes: SeedNote[],
     todayDone?: boolean,
-  ): Experiment => {
-    const ex: Experiment = {
+  ): StoredExperiment => {
+    const ex: StoredExperiment = {
       id,
       title,
       scheduleDays: days,

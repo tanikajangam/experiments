@@ -1,0 +1,160 @@
+// Log today for a picture habit (design/picture-tracking.md): the photos are the log. A big camera
+// button, today's photos, the counter, then the note and mic. No Yes/No and no Submit: each photo saves
+// itself, and the note is saved on the way out. Not in the prototype; styled like the Log screen.
+import { useState } from 'react'
+import { formatDay, type Analysis, type DateKey } from '../lib/consistency.ts'
+import { PhotoStrip, photosFor, usePhotoPicker } from '../photos.tsx'
+import type { StoredPhoto } from '../store.ts'
+import { BackIcon, C, CameraIcon, UploadIcon, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar } from '../ui.tsx'
+import { VoiceButton, useVoice, voiceStatus } from '../voice.tsx'
+
+interface Props {
+  a: Analysis
+  today: DateKey
+  initialNote: string
+  /** Adds photos; resolves when they're saved on the phone. */
+  onPhotos: (files: File[], mode: 'camera' | 'library') => Promise<void>
+  onOpenPhoto: (p: StoredPhoto) => void
+  onBack: (note: string) => void
+  /** Keep the typed note when leaving for the review sheet, the day view or the celebration. */
+  onNote: (note: string) => void
+}
+
+export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack, onNote }: Props) {
+  const [note, setNote] = useState(initialNote)
+  const [busy, setBusy] = useState(false)
+  const todays = photosFor(a.ex.photos as StoredPhoto[] | undefined, today)
+  const left = Math.max(0, a.photoTarget - a.photosToday)
+  const canAdd = !a.ex.decision && !busy
+
+  const add = (mode: 'camera' | 'library') => async (files: File[]) => {
+    setBusy(true)
+    onNote(note)
+    try {
+      await onPhotos(files, mode)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const camera = usePhotoPicker('camera', add('camera'))
+  const library = usePhotoPicker('library', add('library'))
+
+  const voice = useVoice('log', (f) => {
+    if (f.note) setNote((cur) => (cur.trim() ? `${cur.trim()} ${f.note}` : f.note!))
+  })
+  const status = voiceStatus(voice.state)
+
+  return (
+    <div style={screenRoot}>
+      {camera.element}
+      {library.element}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 22, padding: '48px 24px 24px', flex: 1 }}>
+        <button onClick={() => onBack(note)} aria-label="Back" style={roundIconButton}>
+          <BackIcon />
+        </button>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span style={eyebrow}>
+            Day {a.dayNum}/65 · {a.phase}
+          </span>
+          <h1 style={{ margin: 0, fontSize: 32, fontWeight: 500, lineHeight: 1.15, color: C.ink, textWrap: 'balance' }}>{a.title}</h1>
+          <span style={{ fontSize: 14, color: C.ink2 }}>{formatDay(today)}</span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+          <span role="status" aria-label={`${a.photosToday} of ${a.photoTarget} photos today`} style={{ fontSize: 56, lineHeight: 1, color: a.loggedToday ? C.green : C.ink, ...serif }}>
+            {a.photosToday}
+            <span style={{ fontSize: 28, color: C.ink2 }}>/{a.photoTarget}</span>
+          </span>
+          <span style={{ fontSize: 15, color: a.loggedToday ? C.greenText : C.ink2, fontWeight: a.loggedToday ? 500 : 400 }}>
+            {!a.dueToday ? 'Not scheduled today' : a.loggedToday ? 'Done for today' : `${left} more ${left === 1 ? 'photo' : 'photos'} today`}
+          </span>
+        </div>
+
+        <PhotoStrip
+          photos={todays}
+          onOpen={(p) => {
+            onNote(note)
+            onOpenPhoto(p)
+          }}
+        />
+
+        <button
+          type="button"
+          onClick={library.open}
+          disabled={!canAdd}
+          style={{
+            alignSelf: 'flex-start',
+            minHeight: 44,
+            padding: '0 16px',
+            borderRadius: 999,
+            border: `1.5px solid ${C.rule}`,
+            background: 'transparent',
+            color: C.ink,
+            fontSize: 14,
+            cursor: canAdd ? 'pointer' : 'default',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <UploadIcon />
+          Upload photos
+        </button>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <label htmlFor="photo-note" style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.3, color: C.ink2 }}>
+            A note for future you <span style={{ fontWeight: 400 }}>(optional)</span>
+          </label>
+          <div style={{ position: 'relative' }}>
+            <textarea
+              id="photo-note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={3}
+              placeholder="How it went, what got in the way"
+              style={{
+                boxSizing: 'border-box',
+                padding: '14px 60px 14px 16px',
+                borderRadius: 16,
+                border: 0,
+                background: C.card,
+                fontSize: 15,
+                lineHeight: 1.45,
+                color: C.ink,
+                width: '100%',
+                resize: 'none',
+                display: 'block',
+              }}
+            />
+            <VoiceButton
+              state={voice.state}
+              onToggle={voice.toggle}
+              label="Record a voice note"
+              size={44}
+              iconSize={20}
+              style={{ position: 'absolute', right: 8, bottom: 8 }}
+            />
+          </div>
+          {status && (
+            <span role="status" style={{ fontSize: 13, lineHeight: 1.4, color: status.color }}>
+              {status.text}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div style={stickyBar}>
+        <button
+          type="button"
+          onClick={camera.open}
+          disabled={!canAdd}
+          style={{ ...primaryButton, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 10, opacity: busy ? 0.7 : 1 }}
+        >
+          <CameraIcon />
+          {busy ? 'Saving…' : 'Take a photo'}
+        </button>
+      </div>
+    </div>
+  )
+}

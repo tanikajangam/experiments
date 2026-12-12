@@ -163,3 +163,30 @@ export const MicIcon = ({ size = 24 }: { size?: number }) => (
     <path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8" />
   </Svg>
 )
+
+export const CameraIcon = ({ size = 22 }: { size?: number }) => (
+  <Svg size={size} width={2}>
+    <path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
+    <circle cx="12" cy="13.5" r="3.5" />
+  </Svg>
+)
+
+export const UploadIcon = ({ size = 20 }: { size?: number }) => (
+  <Svg size={size} width={2}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="m3 16 5-5 4 4 3-3 6 6" />
+    <circle cx="16" cy="9" r="1.5" />
+  </Svg>
+)
+
+export const PencilIcon = ({ size = 20 }: { size?: number }) => (
+  <Svg size={size} width={2}>
+    <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />
+  </Svg>
+)
+
+export const TrashIcon = ({ size = 18 }: { size?: number }) => (
+  <Svg size={size} width={2}>
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+  </Svg>
+)

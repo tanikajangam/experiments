@@ -1,9 +1,10 @@
 // Home: Ready to decide, Today, the four tiers, Decided, and the New Experiment bar with the bell.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { TIERS, analyze, formatDayLong, type Analysis, type DateKey, type Segment } from '../lib/consistency.ts'
+import { TIERS, addDays, analyze, canLogYesterday, formatDay, formatDayLong, type Analysis, type DateKey, type Segment } from '../lib/consistency.ts'
 import { format12, toMinutes } from '../lib/dial.ts'
 import { useStore } from '../store.ts'
-import { BellIcon, C, CheckIcon, CrossIcon, PlusIcon, ease, eyebrow, haptic, screenRoot, sectionHeading, serif } from '../ui.tsx'
+import { BellIcon, C, CameraIcon, CheckIcon, CrossIcon, PlusIcon, ease, eyebrow, haptic, screenRoot, sectionHeading, serif } from '../ui.tsx'
+import { usePhotoPicker } from '../photos.tsx'
 import { askForReminders } from '../lib/push.ts'
 import { BellDial, type DialPhase } from './BellDial.tsx'
 
@@ -37,14 +38,47 @@ interface Props {
   onEdit: (id: string) => void
   onDecide: (id: string) => void
   onCreate: () => void
+  /** Picture habits: photos from the camera on a today row. */
+  onPhotos?: (id: string, files: File[]) => Promise<void>
+  /** Minutes since local midnight: before noon, yesterday's blanks can still be logged. */
+  minutesNow?: number
+  onYesterday?: (id: string, done: boolean) => void
 }
+
+const addDaysBack = (day: DateKey) => addDays(day, -1)
+const roundButton = (yes: boolean): CSSProperties => ({
+  width: 44,
+  height: 44,
+  flexShrink: 0,
+  borderRadius: 999,
+  border: yes ? 0 : `1.5px solid ${C.rule}`,
+  background: yes ? C.green : 'transparent',
+  color: yes ? '#FFFFFF' : C.ink2,
+  cursor: 'pointer',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+})
 
 const headerRow: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }
 const headerNote: CSSProperties = { fontSize: 11, color: C.ink2, textAlign: 'right' }
 const emptyLine: CSSProperties = { margin: 0, fontSize: 16, fontStyle: 'italic', color: C.ink2, padding: '2px 0', ...serif }
 const section: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 10 }
 
-export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, onEdit, onDecide, onCreate }: Props) {
+export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, onEdit, onDecide, onCreate, onPhotos, minutesNow = 24 * 60, onYesterday }: Props) {
+  // One camera input for all photo rows: the tapped row's id is remembered, then the camera opens.
+  const cameraFor = useRef<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const camera = usePhotoPicker('camera', (files) => {
+    const id = cameraFor.current
+    if (!id || !onPhotos) return
+    setBusyId(id)
+    void onPhotos(id, files).finally(() => setBusyId(null))
+  })
+  const openCamera = (id: string) => {
+    cameraFor.current = id
+    camera.open()
+  }
   const { experiments, reminder } = useStore()
   const analyzed = experiments.map((ex) => analyze(ex, today))
 
@@ -64,6 +98,7 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, o
     }
   }
 
+  const yesterday = onYesterday ? analyzed.filter((a) => canLogYesterday(a.ex, today, minutesNow)) : []
   const ready = analyzed.filter((a) => a.readyToDecide)
   const decided = analyzed.filter((a) => a.decided)
   const todayList = analyzed.filter((a) => a.dueToday && !a.complete)
@@ -74,6 +109,7 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, o
 
   return (
     <div style={{ ...screenRoot, position: 'relative' }}>
+      {camera.element}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 22, padding: '52px 24px 24px', flex: 1, position: 'relative' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={eyebrow}>{formatDayLong(today)}</span>
@@ -124,6 +160,32 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, o
           </section>
         )}
 
+        {/* Not in the prototype (see CLAUDE.md): the grace period for yesterday's blanks, until noon. */}
+        {yesterday.length > 0 && (
+          <section style={section} aria-label="Yesterday">
+            <div style={headerRow}>
+              <h2 style={sectionHeading}>Yesterday</h2>
+              <span style={headerNote}>Not logged · you have until 12 pm</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', background: C.card, borderRadius: 16, overflow: 'hidden' }}>
+              {yesterday.map((a, i) => (
+                <div key={a.ex.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px 10px 14px', borderTop: i === 0 ? 0 : `1px solid ${C.ground}` }}>
+                  <div style={{ flex: 1, minWidth: 0, minHeight: 44, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
+                    <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.title}</span>
+                    <span style={{ fontSize: 12, color: C.ink2 }}>{formatDay(addDaysBack(today))}</span>
+                  </div>
+                  <button onClick={() => onYesterday!(a.ex.id, false)} aria-label={`Didn’t do it yesterday: ${a.title}`} style={roundButton(false)}>
+                    <CrossIcon />
+                  </button>
+                  <button onClick={() => onYesterday!(a.ex.id, true)} aria-label={`Did it yesterday: ${a.title}`} style={roundButton(true)}>
+                    <CheckIcon />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         <section style={section}>
           <div style={headerRow}>
             <h2 style={sectionHeading}>Today</h2>
@@ -136,13 +198,14 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, o
                 <TodayRow
                   key={a.ex.id}
                   a={a}
-                  today={today}
                   first={i === 0}
                   delta={flash && flash.id === a.ex.id ? flash.text : a.standingText}
                   onOpen={onOpen}
                   onYes={onQuickYes}
                   onNo={onNo}
                   onEdit={onEdit}
+                  onCamera={openCamera}
+                  busy={busyId === a.ex.id}
                 />
               ))}
             </div>
@@ -302,26 +365,32 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, o
 
 function TodayRow({
   a,
-  today,
   first,
   delta,
   onOpen,
   onYes,
   onNo,
   onEdit,
+  onCamera,
+  busy,
 }: {
   a: Analysis
-  today: DateKey
   first: boolean
   delta: string
   onOpen: (id: string) => void
   onYes: (id: string) => void
   onNo: (id: string) => void
   onEdit: (id: string) => void
+  onCamera: (id: string) => void
+  busy: boolean
 }) {
   const logged = a.loggedToday
-  const didIt = logged && a.ex.logs[today].done
-  const sub = logged ? a.dayLine : `${a.finalDay ? 'Final day' : a.dayLine} · ${a.standingText}`
+  const didIt = logged && a.todayResult === 'Yes'
+  const sub = logged
+    ? a.dayLine
+    : a.picture
+      ? `${a.finalDay ? 'Final day' : a.dayLine} · ${a.photosToday}/${a.photoTarget} photos`
+      : `${a.finalDay ? 'Final day' : a.dayLine} · ${a.standingText}`
   const id = a.ex.id
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px 10px 14px', borderTop: first ? 0 : `1px solid ${C.ground}` }}>
@@ -347,7 +416,31 @@ function TodayRow({
         </span>
         <span style={{ fontSize: 12, color: a.finalDay && !logged ? C.red : C.ink2 }}>{sub}</span>
       </button>
-      {!logged ? (
+      {!logged && a.picture ? (
+        // Picture habit: the camera replaces the x and the check (design/picture-tracking.md).
+        <button
+          onClick={() => onCamera(id)}
+          disabled={busy}
+          aria-label={`Take a photo: ${a.title}`}
+          aria-busy={busy}
+          style={{
+            width: 44,
+            height: 44,
+            flexShrink: 0,
+            borderRadius: 999,
+            border: 0,
+            background: C.green,
+            color: '#FFFFFF',
+            opacity: busy ? 0.6 : 1,
+            cursor: busy ? 'progress' : 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <CameraIcon size={20} />
+        </button>
+      ) : !logged ? (
         <>
           <button
             onClick={() => onNo(id)}

@@ -72,3 +72,20 @@ describe('reminder: the server uses the same rules', () => {
     }
   })
 })
+
+describe('reminder: picture habits', () => {
+  it('a photo habit with its target met today is not nagged; below it, it is', () => {
+    const pic = {
+      id: 'p',
+      title: 'Eat 3 meals a day',
+      scheduleDays: [0, 1, 2, 3, 4, 5, 6],
+      startDate: '2026-11-02',
+      tracking: 'picture' as const,
+      photoTarget: 3,
+      logs: {},
+    }
+    const n = (k: number) => Array.from({ length: k }, () => ({ day: '2026-11-10', addedOn: '2026-11-10' }))
+    expect(toLog([{ ...pic, photos: n(3) }], '2026-11-10')).toEqual([])
+    expect(toLog([{ ...pic, photos: n(2) }], '2026-11-10')).toEqual(['Eat 3 meals a day'])
+  })
+})
