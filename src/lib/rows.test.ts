@@ -35,14 +35,30 @@ describe('rows: experiments and logs', () => {
       where_note: null,
       why_note: 'Feel stronger',
       schedule_days: [1, 3, 4],
+      past_schedules: [],
       tracking: 'check',
       photo_target: null,
+      measure: null,
       start_date: '2026-10-03',
     })
   })
 
   it('a log is a plain date, never a timestamp', () => {
-    expect(logToRow('e1', '2026-11-10', true, '  ')).toEqual({ experiment_id: 'e1', day: '2026-11-10', done: true, note: null })
+    expect(logToRow('e1', '2026-11-10', true, '  ')).toEqual({ experiment_id: 'e1', day: '2026-11-10', done: true, note: null, value: null })
+  })
+
+  it('a Metric habit, its numbers and its earlier schedules survive the round trip', () => {
+    const row: LoadedExperiment = {
+      ...loaded,
+      tracking: 'metric',
+      measure: 'Pages',
+      past_schedules: [{ until: '2026-11-01', days: [0, 6] }],
+      logs: [{ day: '2026-11-09', done: true, note: null, value: 0 }, { day: '2026-11-05', done: true, note: null, value: null }],
+    }
+    const ex = experimentFromRow(row)
+    expect(ex).toMatchObject({ measure: 'Pages', pastSchedules: [{ until: '2026-11-01', days: [0, 6] }] })
+    expect(ex.logs).toEqual({ '2026-11-09': { done: true, note: '', value: 0 }, '2026-11-05': { done: true, note: '' } })
+    expect(experimentToRow(ex, 'u1')).toMatchObject({ tracking: 'metric', measure: 'Pages', past_schedules: row.past_schedules })
   })
 })
 

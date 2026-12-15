@@ -1,6 +1,6 @@
 // Everything the user has, as one JSON file they can keep: experiments, every log, every decision.
 import type { AppState } from '../store.ts'
-import { TRIAL_DAYS, type DateKey } from './consistency.ts'
+import { TRIAL_DAYS, type DateKey, type PastSchedule } from './consistency.ts'
 
 export interface ExportFile {
   app: 'Experiments'
@@ -11,13 +11,17 @@ export interface ExportFile {
     id: string
     title: string
     scheduleDays: number[]
+    /** Schedules from before the days were changed, each up to and including `until`. */
+    pastSchedules: PastSchedule[]
     startDate: DateKey
     lengthDays: number
     where: string
     why: string
     tracking: string
     photoTarget: number | null
-    logs: { day: DateKey; done: boolean; note: string; loggedNextMorning?: boolean }[]
+    /** Metric habits: what is counted. Each log's `value` is the number. */
+    measure: string | null
+    logs: { day: DateKey; done: boolean; note: string; value?: number; loggedNextMorning?: boolean }[]
     /** Picture habits: each photo's record. The images themselves stay in the photos bucket. */
     photos: { day: DateKey; addedOn: DateKey; takenAt: string | null; source: string; file: string }[]
     decision: { outcome: 'keep' | 'drop'; date: DateKey; summary: string; answers: unknown } | null
@@ -34,16 +38,18 @@ export function buildExport(state: Pick<AppState, 'experiments' | 'reminder'>, n
       id: ex.id,
       title: ex.title,
       scheduleDays: [...ex.scheduleDays],
+      pastSchedules: ex.pastSchedules ?? [],
       startDate: ex.startDate,
       lengthDays: TRIAL_DAYS,
       where: ex.where ?? '',
       why: ex.why ?? '',
       tracking: ex.tracking ?? 'check',
       photoTarget: ex.tracking === 'picture' ? (ex.photoTarget ?? 1) : null,
+      measure: ex.measure ?? null,
       photos: (ex.photos ?? []).map((p) => ({ day: p.day, addedOn: p.addedOn, takenAt: p.takenAt, source: p.source, file: p.path })),
       logs: Object.entries(ex.logs)
         .sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([day, l]) => ({ day, done: l.done, note: l.note ?? '', ...(l.late ? { loggedNextMorning: true } : {}) })),
+        .map(([day, l]) => ({ day, done: l.done, note: l.note ?? '', ...(l.value === null || l.value === undefined ? {} : { value: l.value }), ...(l.late ? { loggedNextMorning: true } : {}) })),
       decision: ex.decision
         ? { outcome: ex.decision.outcome, date: ex.decision.date, summary: ex.decision.summary ?? '', answers: ex.decision.answers ?? null }
         : null,

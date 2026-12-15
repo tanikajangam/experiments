@@ -120,7 +120,7 @@ describe('voice: the mic', () => {
 })
 
 describe('voice: the main button pressed while the mic is still on', () => {
-  const renderLog = (onSubmit: (done: boolean, note: string) => void, initialDone: boolean | null = true) => {
+  const renderLog = (onSubmit: (done: boolean, note: string, value: number | null) => void, initialDone: boolean | null = true) => {
     const a = analyze(seed(TODAY).find((e) => e.id === 'retainer')!, TODAY)
     return render(<Log a={a} today={TODAY} initialDone={initialDone} initialNote="" onBack={() => {}} onSubmit={onSubmit} onClear={() => {}} />)
   }
@@ -132,7 +132,7 @@ describe('voice: the main button pressed while the mic is still on', () => {
     renderLog(onSubmit)
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record a voice note' })))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Log it' })))
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(true, 'wore it at my friend’s place'))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(true, 'wore it at my friend’s place', null))
     expect(onSubmit).toHaveBeenCalledTimes(1)
     expect(trackStop).toHaveBeenCalled()
   })
@@ -145,7 +145,7 @@ describe('voice: the main button pressed while the mic is still on', () => {
     expect(screen.getByRole('button', { name: 'Choose one to log' })).toBeDisabled()
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record a voice note' })))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop and log' })))
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(false, 'forgot it'))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(false, 'forgot it', null))
   })
 
   it('if voice fails, nothing is logged and the screen stays with the message', async () => {
@@ -156,7 +156,7 @@ describe('voice: the main button pressed while the mic is still on', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Log it' })))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Didn’t catch anything.'))
     expect(onSubmit).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Log it' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Add a note to log' })).toBeDisabled()
   })
 
   it('Start experiment: stops, fills the form from what was said, then starts it', async () => {

@@ -12,6 +12,7 @@ import type { Backend, Cache, Op, PhotoBlobs, PhotoFiles, VoiceResult } from './
 import {
   analyze,
   canLogYesterday,
+  changeDays,
   lastDay,
   localDateKey,
   logFlash,
@@ -99,20 +100,28 @@ export interface NewExperiment {
   days: Weekday[]
   where: string
   why: string
-  tracking: 'check' | 'picture'
+  tracking: 'check' | 'picture' | 'metric'
   /** Picture habits: photos a day that make it done, 1–6. Fixed once the experiment starts. */
   photoTarget?: number
+  /** Metric habits: the question asked on days it was done. */
+  measure?: string
 }
 
-/** An edit to a running experiment. The tracking kind and photo target can't change. */
+/** An edit to a running experiment. A check-in can become a Metric; nothing else about the tracking changes. */
 export interface ExperimentEdit {
   title: string
   days: Weekday[]
   where: string
   why: string
-  /** Start the 65 days again today. Always happens when the days change. */
+  /** Start the 65 days again today. Otherwise every past day keeps its result, even when the days change. */
   startOver: boolean
+  /** Turns a check-in into a Metric, or rewords a Metric's measure (its answer type stays). */
+  measure?: string
 }
+
+/** The number to keep with a log: only for a Metric habit, and only on a day it was done. */
+const keptValue = (ex: Experiment, done: boolean, value: number | null) =>
+  ex.tracking === 'metric' && done && value !== null ? { value } : {}
 
 export const sameDays = (a: Weekday[], b: Weekday[]) => [...a].sort().join(',') === [...b].sort().join(',')
 
@@ -545,14 +554,14 @@ export const store = {
    * missed day into done. Returns the Home row text ("43% → 29%") and whether this was a yes
    * on day 65 (which opens the celebration), or null if nothing was written.
    */
-  writeLog(id: string, done: boolean, note: string, today: DateKey): { flash: string; celebrate: boolean } | null {
+  writeLog(id: string, done: boolean, note: string, today: DateKey, value: number | null = null): { flash: string; celebrate: boolean } | null {
     const ex = find(id)
     if (!ex) return null
     const before = analyze(ex, today)
     if (!before.dueToday || before.complete) return null
-    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [today]: { done, note } } }
+    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [today]: { done, note, ...keptValue(ex, done, value) } } }
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [
-      { kind: 'log', row: logToRow(id, today, done, note) },
+      { kind: 'log', row: logToRow(id, today, done, note, after.logs[today].value) },
     ])
     return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === today }
   },
@@ -561,13 +570,13 @@ export const store = {
    * The grace period: log yesterday the next morning, before noon, if it was left blank. Marked as
    * logged late. Returns the Home row text, or null if it's past noon or yesterday can't be logged.
    */
-  logYesterday(id: string, done: boolean, today: DateKey, minutesNow: number): { flash: string } | null {
+  logYesterday(id: string, done: boolean, today: DateKey, minutesNow: number, note = '', value: number | null = null): { flash: string } | null {
     const ex = find(id)
     const day = ex && canLogYesterday(ex, today, minutesNow)
     if (!ex || !day) return null
     const before = analyze(ex, today)
-    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note: '', late: true } } }
-    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, '') }])
+    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...keptValue(ex, done, value) } } }
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, after.logs[day].value) }])
     return { flash: logFlash(before, analyze(after, today)) }
   },
 
@@ -586,6 +595,8 @@ export const store = {
   createExperiment(form: NewExperiment, today: DateKey): string | null {
     const title = form.title.trim()
     if (!title || form.days.length === 0) return null
+    const measure = form.tracking === 'metric' ? form.measure?.trim() : ''
+    if (form.tracking === 'metric' && !measure) return null
     if (weeklyStarts(state.experiments, today).limitReached) return null
     const id = crypto.randomUUID()
     const ex: StoredExperiment = {
@@ -598,6 +609,7 @@ export const store = {
       why: form.why.trim(),
       tracking: form.tracking,
       ...(form.tracking === 'picture' ? { photoTarget: Math.min(6, Math.max(1, Math.round(form.photoTarget ?? 1))), photos: [] } : {}),
+      ...(measure ? { measure } : {}),
       logs: {},
     }
     commit({ experiments: [...state.experiments, ex] }, (uid) => [{ kind: 'experiment', row: experimentToRow(ex, uid) }])
@@ -605,9 +617,9 @@ export const store = {
   },
 
   /**
-   * Change a running experiment's title, days, where or why. Rewording keeps the history. Changing the
-   * days always starts the 65 days again today, because the days decide which past days counted, and
-   * rescoring them would be backfill. Starting over only moves day 1 to today: earlier logs and photos
+   * Change a running experiment's title, days, where or why, or turn a check-in into a Metric. All of it
+   * keeps the history: after new days, past days are still judged by the days planned at the time
+   * (changeDays). Starting over is a choice, and only moves day 1 to today: earlier logs and photos
    * stay saved but no longer count, today's log is kept, and it doesn't use one of the week's 3 starts.
    * Not allowed once the decision is made. Returns what happened, or null if nothing was saved.
    */
@@ -615,11 +627,17 @@ export const store = {
     const ex = find(id)
     const title = edit.title.trim()
     if (!ex || ex.decision || !title || edit.days.length === 0) return null
-    const restart = edit.startOver || !sameDays(edit.days, ex.scheduleDays)
+    const restart = edit.startOver
+    const measure = ex.tracking === 'picture' ? '' : edit.measure?.trim()
     const next: StoredExperiment = {
       ...ex,
       title,
-      scheduleDays: [...edit.days],
+      ...(restart
+        ? { scheduleDays: [...edit.days], pastSchedules: [] }
+        : sameDays(edit.days, ex.scheduleDays)
+          ? {}
+          : changeDays(ex, edit.days, today)),
+      ...(measure ? { tracking: 'metric' as const, measure } : {}),
       where: edit.where.trim(),
       why: edit.why.trim(),
       ...(restart ? { startDate: today, createdOn: ex.createdOn ?? ex.startDate } : {}),

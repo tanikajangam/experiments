@@ -131,7 +131,7 @@ describe('sync: writing', () => {
     fake.online = true
     fake.loaded.experiments[0].logs = [...(fake.loaded.experiments[0].logs ?? []), { day: TODAY, done: false, note: 'Forgot' }]
     await store.sync()
-    expect(fake.sent).toEqual([{ kind: 'log', row: { experiment_id: serverExperiment.id, day: TODAY, done: false, note: 'Forgot' } }])
+    expect(fake.sent).toEqual([{ kind: 'log', row: { experiment_id: serverExperiment.id, day: TODAY, done: false, note: 'Forgot', value: null } }])
     expect(cache.snap()?.queue).toEqual([])
     expect(store.getState()).toMatchObject({ offline: false })
   })

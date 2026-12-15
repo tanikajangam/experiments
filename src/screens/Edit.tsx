@@ -1,33 +1,33 @@
 // Edit a running experiment (not in the prototype, see CLAUDE.md): loosen or reword the rule when it
-// isn't working, start the 65 days over, or remove it. Styled like New Experiment.
+// isn't working, change the days, turn a check-in into a Metric, start over, or remove it. Styled like New Experiment.
 import { useState } from 'react'
-import { formatDay, type Analysis, type DateKey } from '../lib/consistency.ts'
+import type { Analysis } from '../lib/consistency.ts'
 import { sameDays, type ExperimentEdit } from '../store.ts'
 import { BackIcon, C, primaryButton, roundIconButton, screenRoot, stickyBar, TOP } from '../ui.tsx'
-import { DayPicker, field, label, pill } from './Create.tsx'
+import { DayPicker, MeasureField, field, label, pill } from './Create.tsx'
 
 interface Props {
   a: Analysis
-  today: DateKey
   onBack: () => void
   onSave: (edit: ExperimentEdit) => void
   onRemove: () => void
 }
 
-export function Edit({ a, today, onBack, onSave, onRemove }: Props) {
+export function Edit({ a, onBack, onSave, onRemove }: Props) {
   const ex = a.ex
   const [title, setTitle] = useState(ex.title)
   const [days, setDays] = useState(ex.scheduleDays)
   const [where, setWhere] = useState(ex.where ?? '')
   const [why, setWhy] = useState(ex.why ?? '')
-  const [chosen, setChosen] = useState(false)
+  const [measure, setMeasure] = useState(ex.measure ?? '')
+  const [metric, setMetric] = useState(a.metric)
+  const [startOver, setStartOver] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
   const daysChanged = !sameDays(days, ex.scheduleDays)
-  // New days always start over: they decide which past days counted, and those aren't rescored.
-  const startOver = chosen || daysChanged
-  const changed = title.trim() !== ex.title || daysChanged || where.trim() !== (ex.where ?? '') || why.trim() !== (ex.why ?? '')
-  const valid = title.trim().length > 0 && days.length > 0 && (changed || startOver)
+  const measureChanged = metric && (!a.metric || measure.trim() !== ex.measure)
+  const changed = measureChanged || title.trim() !== ex.title || daysChanged || where.trim() !== (ex.where ?? '') || why.trim() !== (ex.why ?? '')
+  const valid = title.trim().length > 0 && days.length > 0 && (!metric || measure.trim().length > 0) && (changed || startOver)
 
   return (
     <div style={screenRoot}>
@@ -47,7 +47,6 @@ export function Edit({ a, today, onBack, onSave, onRemove }: Props) {
             Experiment title
           </label>
           <input id="edit-title" type="text" value={title} onChange={(e) => setTitle(e.target.value)} style={field} />
-          <span style={{ fontSize: 12, lineHeight: 1.4, color: C.ink2 }}>Not working out? Make the rule smaller, so most days can be a yes.</span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -76,23 +75,31 @@ export function Edit({ a, today, onBack, onSave, onRemove }: Props) {
           />
         </div>
 
+        {!a.picture && !a.metric && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <span style={label}>How are you tracking it?</span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+              <button type="button" aria-pressed={!metric} onClick={() => setMetric(false)} style={{ ...pill(!metric), minHeight: 44 }}>
+                Check-in
+              </button>
+              <button type="button" aria-pressed={metric} onClick={() => setMetric(true)} style={{ ...pill(metric), minHeight: 44 }}>
+                Metric
+              </button>
+            </div>
+          </div>
+        )}
+        {metric && <MeasureField value={measure} onChange={setMeasure} />}
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <span style={label}>Your progress</span>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-            <button aria-pressed={!startOver} disabled={daysChanged} onClick={() => setChosen(false)} style={{ ...pill(!startOver), minHeight: 44, opacity: daysChanged ? 0.5 : 1 }}>
+            <button aria-pressed={!startOver} onClick={() => setStartOver(false)} style={{ ...pill(!startOver), minHeight: 44 }}>
               Keep my history
             </button>
-            <button aria-pressed={startOver} onClick={() => setChosen(true)} style={{ ...pill(startOver), minHeight: 44 }}>
+            <button aria-pressed={startOver} onClick={() => setStartOver(true)} style={{ ...pill(startOver), minHeight: 44 }}>
               Start over at day 1
             </button>
           </div>
-          <span role="status" style={{ fontSize: 12, lineHeight: 1.45, color: C.ink2 }}>
-            {daysChanged
-              ? `New days start the 65 days again today, ${formatDay(today)}. Past days aren’t rescored against days you never planned.`
-              : startOver
-                ? `Day 1 becomes today, ${formatDay(today)}. Earlier days stop counting; anything logged today stays.`
-                : `You stay on day ${a.dayNum} and every past day keeps its result.`}
-          </span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center', paddingTop: 4 }}>
@@ -132,7 +139,7 @@ export function Edit({ a, today, onBack, onSave, onRemove }: Props) {
 
       <div style={stickyBar}>
         <button
-          onClick={() => valid && onSave({ title, days, where, why, startOver })}
+          onClick={() => valid && onSave({ title, days, where, why, startOver, ...(metric ? { measure } : {}) })}
           disabled={!valid}
           style={{ ...primaryButton, background: valid ? C.green : C.disabledBg, color: valid ? '#FFFFFF' : C.disabledFg }}
         >

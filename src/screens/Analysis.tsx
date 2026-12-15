@@ -1,10 +1,11 @@
 // One experiment in detail: sliding consistency, the 65-day journey, the trend, notes, the decision.
 import type { CSSProperties } from 'react'
-import { WINDOW, addDays, analyze, earlierLogs, formatDay, formatDayShort, isDue, photosCounted, scheduleLabel, type Analysis as A, type DateKey } from '../lib/consistency.ts'
+import { WINDOW, addDays, analyze, earlierLogs, formatDay, formatDayShort, isDue, measureStats, photosCounted, scheduleLabel, type Analysis as A, type DateKey } from '../lib/consistency.ts'
 import { Collage, photosFor } from '../photos.tsx'
 import type { StoredPhoto } from '../store.ts'
 import { BackIcon, C, PencilIcon, ease, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { segmentColours } from './Home.tsx'
+import { DayByDay, MeasureCard } from './Measure.tsx'
 
 const card: CSSProperties = { display: 'flex', flexDirection: 'column', padding: 16, background: C.card, borderRadius: 16 }
 const cardHead: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }
@@ -33,6 +34,7 @@ export function Analysis({
   const photoDays = [...new Set(photos.map((p) => p.day))].sort().reverse()
   const n = a.resolved.length
   const before = earlierLogs(a.ex)
+  const stats = measureStats(a.ex, today)
   return (
     <div style={screenRoot}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: `${TOP} 24px 28px`, flex: 1 }}>
@@ -95,6 +97,8 @@ export function Analysis({
             ))}
           </div>
         </div>
+
+        {stats?.lastLine && <MeasureCard measure={a.ex.measure!} stats={stats} />}
 
         <div style={{ ...card, gap: 10 }}>
           <div style={cardHead}>
@@ -194,7 +198,9 @@ export function Analysis({
           </div>
         )}
 
-        {a.notes.length > 0 && (
+        {a.metric && <DayByDay notes={a.allNotes} today={today} />}
+
+        {!a.metric && a.notes.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <span style={{ fontSize: 14, fontWeight: 500 }}>{a.picture ? 'Notes and photos' : 'Notes'}</span>
             {a.notes.map((note) => {
@@ -261,16 +267,23 @@ export function Analysis({
           </button>
         </div>
       )}
-      {a.canEdit && (
+      {a.canEdit && !a.picture && (
+        <div style={stickyBar}>
+          <button onClick={onLog} style={{ ...primaryButton, border: `1.5px solid ${C.rule}`, background: C.card, color: C.ink }}>
+            Edit today’s log
+          </button>
+        </div>
+      )}
+      {a.canEdit && a.picture && (
         <div style={{ ...stickyBar, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <span style={{ fontSize: 14, color: C.greenText, fontWeight: 500 }}>
-            {a.picture ? `Done today · ${a.photosToday}/${a.photoTarget} photos` : `Logged today: ${a.todayResult}`}
+            Done today · {a.photosToday}/{a.photoTarget} photos
           </span>
           <button
             onClick={onLog}
             style={{ minHeight: 44, padding: '0 20px', borderRadius: 999, border: `1.5px solid ${C.rule}`, background: C.card, color: C.ink, fontSize: 14, cursor: 'pointer' }}
           >
-            {a.picture ? 'Add photos' : 'Edit'}
+            Add photos
           </button>
         </div>
       )}

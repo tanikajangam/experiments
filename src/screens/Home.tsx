@@ -33,7 +33,8 @@ interface Props {
   flash: { id: string; text: string } | null
   dialStartsOpen?: boolean
   onOpen: (id: string) => void
-  onQuickYes: (id: string) => void
+  /** The check and the x both open the Log screen, with that answer picked. */
+  onYes: (id: string) => void
   onNo: (id: string) => void
   onEdit: (id: string) => void
   onDecide: (id: string) => void
@@ -42,6 +43,7 @@ interface Props {
   onPhotos?: (id: string, files: File[]) => Promise<void>
   /** Minutes since local midnight: before noon, yesterday's blanks can still be logged. */
   minutesNow?: number
+  /** Opens the Log screen for yesterday. */
   onYesterday?: (id: string, done: boolean) => void
 }
 
@@ -65,7 +67,7 @@ const headerNote: CSSProperties = { fontSize: 11, color: C.ink2, textAlign: 'rig
 const emptyLine: CSSProperties = { margin: 0, fontSize: 16, fontStyle: 'italic', color: C.ink2, padding: '2px 0', ...serif }
 const section: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 10 }
 
-export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, onEdit, onDecide, onCreate, onPhotos, minutesNow = 24 * 60, onYesterday }: Props) {
+export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit, onDecide, onCreate, onPhotos, minutesNow = 24 * 60, onYesterday }: Props) {
   // One camera input for all photo rows: the tapped row's id is remembered, then the camera opens.
   const cameraFor = useRef<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -201,7 +203,7 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onQuickYes, onNo, o
                   first={i === 0}
                   delta={flash && flash.id === a.ex.id ? flash.text : a.standingText}
                   onOpen={onOpen}
-                  onYes={onQuickYes}
+                  onYes={onYes}
                   onNo={onNo}
                   onEdit={onEdit}
                   onCamera={openCamera}
@@ -387,7 +389,7 @@ function TodayRow({
   const logged = a.loggedToday
   const didIt = logged && a.todayResult === 'Yes'
   const sub = logged
-    ? a.dayLine
+    ? `${a.dayLine}${a.todayValue ? ` · ${a.todayValue}` : ''}`
     : a.picture
       ? `${a.finalDay ? 'Final day' : a.dayLine} · ${a.photosToday}/${a.photoTarget} photos`
       : `${a.finalDay ? 'Final day' : a.dayLine} · ${a.standingText}`

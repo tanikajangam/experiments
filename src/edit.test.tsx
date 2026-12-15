@@ -56,11 +56,19 @@ describe('editing an experiment', () => {
     expect(ex().logs['2026-11-05']).toEqual({ done: false, note: 'station snacks' })
   })
 
-  it('changing the days always starts over, so past days are never rescored (no backfill)', () => {
-    // Dropping the weekend without starting over would erase the misses of Nov 7 and 8.
-    expect(store.editExperiment('snacks', same({ days: [1, 2, 3, 4, 5], startOver: false }), TODAY)).toBe('restarted')
-    expect(ex()).toMatchObject({ scheduleDays: [1, 2, 3, 4, 5], startDate: TODAY })
-    expect(analyze(ex(), TODAY).resolved).toEqual([{ day: TODAY, status: 'done' }])
+  it('changing the days keeps the history: no past day is rescored, the weekend misses stay', () => {
+    const before = analyze(ex(), TODAY)
+    expect(store.editExperiment('snacks', same({ days: [1, 2, 3, 4, 5] }), TODAY)).toBe('saved')
+    expect(ex()).toMatchObject({ scheduleDays: [1, 2, 3, 4, 5], startDate: '2026-11-02' })
+    const after = analyze(ex(), TODAY)
+    expect(after.resolved).toEqual(before.resolved)
+    expect(after.dayNum).toBe(9)
+  })
+
+  it('changing the days and choosing to start over forgets the old schedule', () => {
+    store.editExperiment('snacks', same({ days: [1, 4] }), TODAY)
+    expect(store.editExperiment('snacks', same({ days: [1, 2], startOver: true }), TODAY)).toBe('restarted')
+    expect(ex()).toMatchObject({ scheduleDays: [1, 2], pastSchedules: [], startDate: TODAY })
   })
 
   it('starting over doesn’t use one of the week’s 3 new experiments', () => {
@@ -147,7 +155,7 @@ describe('edits and removal reach the server', () => {
     store.editExperiment('snacks', same({ title: 'No snacks bought by myself', days: [1, 2, 3, 4, 5] }), TODAY)
     await settle()
     expect(fake.sent).toEqual([
-      { kind: 'experiment', row: { id: 'snacks', user_id: 'u1', title: 'No snacks bought by myself', where_note: 'at home', why_note: 'eat better', schedule_days: [1, 2, 3, 4, 5], tracking: 'check', photo_target: null, start_date: TODAY } },
+      { kind: 'experiment', row: { id: 'snacks', user_id: 'u1', title: 'No snacks bought by myself', where_note: 'at home', why_note: 'eat better', schedule_days: [1, 2, 3, 4, 5], past_schedules: [{ until: '2026-11-09', days: ALL }], tracking: 'check', photo_target: null, measure: null, start_date: '2026-11-02' } },
     ])
     expect(store.getState().pending).toBe(0)
   })
@@ -195,20 +203,29 @@ describe('the Edit screen', () => {
     open()
     const save = screen.getByRole('button', { name: 'Save changes' })
     expect(save).toBeDisabled()
-    expect(screen.getByRole('status')).toHaveTextContent('You stay on day 9')
     fireEvent.change(screen.getByLabelText('Experiment title'), { target: { value: 'No snacks bought by myself' } })
     fireEvent.click(save)
     expect(screen.getByRole('heading', { name: 'No snacks bought by myself' })).toBeInTheDocument()
     expect(ex().startDate).toBe('2026-11-02')
   })
 
-  it('changing the days locks "Keep my history" and says the 65 days start again', () => {
+  it('changing the days keeps the history by default', () => {
     open()
     fireEvent.click(screen.getByRole('button', { name: 'Weekdays' }))
-    expect(screen.getByRole('button', { name: 'Keep my history' })).toBeDisabled()
-    expect(screen.getByRole('status')).toHaveTextContent('New days start the 65 days again today, Tue, Nov 10')
-    fireEvent.click(screen.getByRole('button', { name: 'Save and start over' }))
-    expect(ex()).toMatchObject({ scheduleDays: [1, 2, 3, 4, 5], startDate: TODAY })
+    expect(screen.getByRole('button', { name: 'Keep my history' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(ex()).toMatchObject({ scheduleDays: [1, 2, 3, 4, 5], startDate: '2026-11-02' })
+  })
+
+  it('a check-in becomes a Metric and keeps its history; it needs a measure first', () => {
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'Metric' }))
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('What will you measure?'), { target: { value: 'Snacks' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(ex()).toMatchObject({ tracking: 'metric', measure: 'Snacks', startDate: '2026-11-02' })
+    expect(analyze(ex(), TODAY).dayNum).toBe(9)
+    expect(screen.queryByRole('region', { name: 'Snacks' })).toBeNull() // nothing to show until the first number
   })
 
   it('"Start over at day 1" alone can be saved', () => {

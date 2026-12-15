@@ -1,7 +1,7 @@
 // Translation between the app's shapes and the Supabase tables (supabase/migrations/).
 // Pure: no Supabase client, no clock.
 import type { Reminder, StoredExperiment, StoredPhoto } from '../store.ts'
-import { localDateKey, type DateKey } from './consistency.ts'
+import { localDateKey, type DateKey, type PastSchedule } from './consistency.ts'
 import { summarize, type DecideAnswers } from './decision.ts'
 
 export interface ExperimentRow {
@@ -11,8 +11,12 @@ export interface ExperimentRow {
   where_note: string | null
   why_note: string | null
   schedule_days: number[]
-  tracking: 'check' | 'picture'
+  /** Schedules from before an edit changed the days, oldest first. */
+  past_schedules: PastSchedule[]
+  tracking: 'check' | 'picture' | 'metric'
   photo_target: number | null
+  /** Metric habits: what is counted. */
+  measure: string | null
   start_date: DateKey
 }
 
@@ -35,6 +39,8 @@ export interface LogRow {
   day: DateKey
   done: boolean
   note: string | null
+  /** Metric habits: the number for that day. */
+  value: number | null
 }
 
 export interface DecisionRow {
@@ -60,12 +66,14 @@ export interface ProfileRow {
 }
 
 /** What a load returns: experiments with their logs and decision embedded. */
-export interface LoadedExperiment extends Omit<ExperimentRow, 'user_id' | 'photo_target'> {
+export interface LoadedExperiment
+  extends Omit<ExperimentRow, 'user_id' | 'photo_target' | 'past_schedules' | 'measure'>,
+    Partial<Pick<ExperimentRow, 'past_schedules' | 'measure'>> {
   /** When the row was first written (set by the server, never sent back). */
   created_at?: string | null
   photo_target?: number | null
   /** logged_at: when the row was first written, which shows a log made the next morning. */
-  logs: (Omit<LogRow, 'experiment_id'> & { logged_at?: string | null })[] | null
+  logs: (Omit<LogRow, 'experiment_id' | 'value'> & { value?: number | null; logged_at?: string | null })[] | null
   photos?: Omit<PhotoRow, 'experiment_id'>[] | null
   /** PostgREST embeds a one-to-one table as an object, but may send an array. */
   decisions: DecisionRow | DecisionRow[] | null
@@ -83,14 +91,16 @@ export function experimentToRow(ex: StoredExperiment, userId: string): Experimen
     where_note: blankToNull(ex.where),
     why_note: blankToNull(ex.why),
     schedule_days: [...ex.scheduleDays],
+    past_schedules: (ex.pastSchedules ?? []).map((p) => ({ until: p.until, days: [...p.days] })),
     tracking: ex.tracking ?? 'check',
     photo_target: ex.tracking === 'picture' ? (ex.photoTarget ?? 1) : null,
+    measure: blankToNull(ex.measure),
     start_date: ex.startDate,
   }
 }
 
-export function logToRow(experimentId: string, day: DateKey, done: boolean, note: string): LogRow {
-  return { experiment_id: experimentId, day, done, note: blankToNull(note) }
+export function logToRow(experimentId: string, day: DateKey, done: boolean, note: string, value: number | null = null): LogRow {
+  return { experiment_id: experimentId, day, done, note: blankToNull(note), value }
 }
 
 export function decisionToRow(experimentId: string, outcome: 'keep' | 'drop', answers: DecideAnswers, day: DateKey): DecisionRow {
@@ -112,7 +122,7 @@ export function experimentFromRow(row: LoadedExperiment, timeZone = 'UTC'): Stor
   const logs: StoredExperiment['logs'] = {}
   for (const l of row.logs ?? []) {
     const late = !!l.logged_at && localDateKey(new Date(l.logged_at), timeZone) > l.day
-    logs[l.day] = { done: l.done, note: l.note ?? '', ...(late ? { late: true } : {}) }
+    logs[l.day] = { done: l.done, note: l.note ?? '', ...(late ? { late: true } : {}), ...(l.value === null || l.value === undefined ? {} : { value: Number(l.value) }) }
   }
   const d = Array.isArray(row.decisions) ? (row.decisions[0] ?? null) : row.decisions
   let decision: StoredExperiment['decision'] = null
@@ -130,11 +140,13 @@ export function experimentFromRow(row: LoadedExperiment, timeZone = 'UTC'): Stor
     id: row.id,
     title: row.title,
     scheduleDays: [...row.schedule_days],
+    ...(row.past_schedules?.length ? { pastSchedules: row.past_schedules } : {}),
     startDate: row.start_date,
     ...(row.created_at ? { createdOn: localDateKey(new Date(row.created_at), timeZone) } : {}),
     where: row.where_note ?? '',
     why: row.why_note ?? '',
     tracking: row.tracking,
+    ...(row.measure ? { measure: row.measure } : {}),
     ...(row.tracking === 'picture'
       ? { photoTarget: row.photo_target ?? 1, photos: (row.photos ?? []).map((p) => photoFromRow(p)).sort(byTaken) }
       : {}),

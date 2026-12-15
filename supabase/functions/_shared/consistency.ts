@@ -20,6 +20,14 @@ export interface DayLog {
   note?: string
   /** Logged the next morning, in the grace period (see canLogYesterday). */
   late?: boolean
+  /** Metric habits: the number for that day, when it was done. Never changes the score. */
+  value?: number | null
+}
+
+/** Days of the week that applied before an edit changed them, up to and including `until`. */
+export interface PastSchedule {
+  until: DateKey
+  days: Weekday[]
 }
 
 export interface Decision {
@@ -37,15 +45,19 @@ export interface PhotoMark {
 export interface Experiment {
   id: string
   title: string
-  /** Days of the week it is due, 0 = Sunday. */
+  /** Days of the week it is due now, 0 = Sunday. */
   scheduleDays: Weekday[]
+  /** Earlier schedules, oldest first, so past days are still judged by the days planned at the time. */
+  pastSchedules?: PastSchedule[]
   /** Day 1 of the trial. Starting over (an edit) moves this to that day. */
   startDate: DateKey
   /** The day the experiment was first created. Starting over doesn't change it. Missing on old copies. */
   createdOn?: DateKey
   where?: string
   why?: string
-  tracking?: 'check' | 'picture'
+  tracking?: 'check' | 'picture' | 'metric'
+  /** Metric habits: what is measured. */
+  measure?: string
   /** Picture habits: photos per scheduled day that make it done (1–6). Set once, at the start. */
   photoTarget?: number
   /** Picture habits: the photos. */
@@ -143,8 +155,30 @@ export function lastDay(ex: Experiment): DateKey {
   return addDays(ex.startDate, TRIAL_DAYS - 1)
 }
 
+/** The days of the week that applied on `day`: an earlier schedule if it was still running, else today's. */
+export function scheduleOn(ex: Experiment, day: DateKey): Weekday[] {
+  return ex.pastSchedules?.find((p) => day <= p.until)?.days ?? ex.scheduleDays
+}
+
 export function isDue(ex: Experiment, day: DateKey): boolean {
-  return ex.scheduleDays.includes(weekday(day))
+  return scheduleOn(ex, day).includes(weekday(day))
+}
+
+/** The first day new schedule days apply: today, or tomorrow once today is logged (a logged day stays). */
+export function newDaysStart(ex: Experiment, today: DateKey): DateKey {
+  return dayLog(ex, today) ? addDays(today, 1) : today
+}
+
+/**
+ * Change the days of the week and keep the history: days before newDaysStart() are still judged by the
+ * schedule that applied then, so no past result changes.
+ */
+export function changeDays(ex: Experiment, days: Weekday[], today: DateKey): Pick<Experiment, 'scheduleDays' | 'pastSchedules'> {
+  const until = addDays(newDaysStart(ex, today), -1)
+  const past = ex.pastSchedules ?? []
+  // Changed twice before the first change took effect, or on day 1: there is nothing more to remember.
+  const covered = until < ex.startDate || past.some((p) => p.until >= until)
+  return { scheduleDays: [...days], pastSchedules: covered ? past : [...past, { until, days: [...ex.scheduleDays] }] }
 }
 
 /** Scheduled days from day 1 up to today (or day 65, whichever comes first), oldest first. */
@@ -274,6 +308,70 @@ export function nextDue(ex: Experiment, today: DateKey): DateKey | null {
 }
 
 // ---------------------------------------------------------------------------
+// The measure (Metric habits)
+// ---------------------------------------------------------------------------
+
+/** A day's number in words: 'Pages read: 20'. */
+export const valueText = (measure: string, value: number) => `${measure}: ${value}`
+
+/**
+ * What is still missing before a day can be logged, or null when it's ready. Logging always takes a
+ * moment's thought: a Metric habit's yes needs its number; anything else needs a note.
+ */
+export function logMissing(ex: Experiment, done: boolean | null, note: string, value: number | null): 'choice' | 'number' | 'note' | null {
+  if (done === null) return 'choice'
+  if (ex.tracking === 'metric' && done) return value === null ? 'number' : null
+  return note.trim() ? null : 'note'
+}
+
+export interface MeasureDay {
+  day: DateKey
+  /** blank = done, but no number (from before the habit was a Metric). */
+  kind: 'number' | 'blank' | 'missed' | 'today'
+  value: number | null
+}
+
+export interface MeasureStats {
+  /** Every scheduled day so far, oldest first. */
+  days: MeasureDay[]
+  hasBlank: boolean
+  /** The average of the last 7 numbers. '—' before any. */
+  average: string
+  /** How many numbers the average covers. */
+  lastLine: string
+  /** The first 7 numbers, to compare, once there are 14. */
+  firstLine: string
+  max: number
+}
+
+/** One decimal under 10, where it shows; whole numbers above. */
+const roundAvg = (n: number) => String(n < 10 ? Math.round(n * 10) / 10 : Math.round(n))
+
+/** The measure over time, from the days that were done and given a number. */
+export function measureStats(ex: Experiment, today: DateKey): MeasureStats | null {
+  if (ex.tracking !== 'metric' || !ex.measure) return null
+  const days = occasions(ex, today).map((day): MeasureDay => {
+    const s = status(ex, day, today)
+    if (s !== 'done') return { day, kind: s === 'pending' ? 'today' : 'missed', value: null }
+    const value = ex.logs[day]?.value ?? null
+    return { day, kind: value === null ? 'blank' : 'number', value }
+  })
+  const values = days.filter((d) => d.value !== null).map((d) => d.value!)
+  const last = values.slice(-WINDOW)
+  const sum = (v: number[]) => v.reduce((a, b) => a + b, 0)
+  const avg = (v: number[]) => roundAvg(sum(v) / v.length)
+  const n = values.length
+  return {
+    days,
+    hasBlank: days.some((d) => d.kind === 'blank'),
+    average: n === 0 ? '—' : avg(last),
+    lastLine: n === 0 ? '' : last.length === 1 ? 'Last time' : `Last ${last.length} times`,
+    firstLine: n < 2 * WINDOW ? '' : `First ${WINDOW}: ${avg(values.slice(0, WINDOW))} a day`,
+    max: Math.max(1, ...values),
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Analysis
 // ---------------------------------------------------------------------------
 
@@ -311,6 +409,8 @@ export interface Note {
   text: string
   /** Logged the next morning. */
   late?: boolean
+  /** Metric habits: the day's number (null when there wasn't one). */
+  value?: number | null
 }
 
 export interface Analysis {
@@ -351,6 +451,10 @@ export interface Analysis {
   dueToday: boolean
   loggedToday: boolean
   todayResult: 'Yes' | 'No' | ''
+  /** Metric habit: a yes also takes a number. */
+  metric: boolean
+  /** Metric habit: today's number in words, or ''. */
+  todayValue: string
   /** Picture habit: photos log it, not Yes/No. */
   picture: boolean
   /** Picture habit: photos per day that make it done. */
@@ -375,6 +479,8 @@ export interface Analysis {
   decisionText: string
   /** The 3 most recent notes, newest first. */
   notes: Note[]
+  /** Every note, newest first (a Metric habit's "Day by day"). */
+  allNotes: Note[]
 }
 
 export function analyze(ex: Experiment, today: DateKey): Analysis {
@@ -451,11 +557,16 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
   const nd = nextDue(ex, today)
   const dec = ex.decision ?? null
 
-  const notes: Note[] = resolved
+  const allNotes: Note[] = resolved
     .filter((o) => ex.logs[o.day]?.note)
-    .slice(-3)
     .reverse()
-    .map((o) => ({ day: o.day, result: o.status === 'done' ? 'done' : 'missed', text: ex.logs[o.day].note!, ...(ex.logs[o.day].late ? { late: true } : {}) }))
+    .map((o) => ({
+      day: o.day,
+      result: o.status === 'done' ? 'done' : 'missed',
+      text: ex.logs[o.day].note!,
+      ...(ex.logs[o.day].late ? { late: true } : {}),
+      ...(ex.tracking === 'metric' ? { value: ex.logs[o.day].value ?? null } : {}),
+    }))
 
   const standing = isNew ? `${resolved.length}/${WINDOW}` : `${pct}%`
 
@@ -501,6 +612,8 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
     dueToday,
     loggedToday,
     todayResult: todayLog ? (todayLog.done ? 'Yes' : 'No') : '',
+    metric: ex.tracking === 'metric' && !!ex.measure,
+    todayValue: ex.tracking === 'metric' && ex.measure && todayLog?.done && typeof todayLog.value === 'number' ? valueText(ex.measure, todayLog.value) : '',
     picture: ex.tracking === 'picture',
     photoTarget: photoTarget(ex),
     photosToday: photosCounted(ex, today),
@@ -516,7 +629,8 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
     decided: !!dec,
     decisionLine: dec ? `${dec.outcome === 'keep' ? 'Kept' : 'Dropped'} on ${formatDay(dec.date)}` : '',
     decisionText: dec ? dec.summary || 'No notes written.' : '',
-    notes,
+    notes: allNotes.slice(0, 3),
+    allNotes,
   }
 }
 

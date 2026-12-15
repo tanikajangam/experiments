@@ -1,6 +1,6 @@
 # Handoff: where this project stands
 
-Last updated 2026-12-11. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
+Last updated 2026-12-15. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
 
 This repo is public. Nothing secret or personal belongs in this file or anywhere else in the repo.
 
@@ -10,14 +10,29 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
-- Everything described here is pushed: check `git log` for the latest commit on `main`. The working tree was clean at handoff.
-- Tests: 171 passing (`npm test`).
+- Everything described here is live, except "Built, not live yet" below.
+- Tests: 192 passing (`npm test`).
+
+## Built, not live yet (Dec 15)
+
+On the local branch `metric-and-schedule-history`. The rules are in `CLAUDE.md`, the reasons in `design/metric-and-schedule.md`.
+
+- **Metric habits** (a check-in plus one number), for new experiments and for a running check-in, without restarting.
+- **Changing the days keeps the history.**
+- **The x and the check on Home open Log**, which needs a note, or the number for a Metric.
+
+**Going live, in this order** (the app and the reminder both read the new columns, so the database goes first):
+
+1. Export the data from the app as a backup.
+2. Apply `supabase/migrations/0003_metric_and_past_schedules.sql`. It only adds columns and widens one check; the live app keeps working with it.
+3. Deploy the `remind` function.
+4. Merge to `main` and push (Cloudflare deploys it).
 
 ## Built after the plan (all live)
 
 These were requested in conversation on Dec 8 and are described in `CLAUDE.md`:
 
-- **Edit screen:** pencil on Analysis. Reword, change days (always starts over), start over at day 1, or remove. Starting over keeps old logs and doesn't use a weekly start (the limit counts `experiments.created_at`).
+- **Edit screen:** pencil on Analysis. Reword, change days (restarts in the live version; keeps the history in the Dec 15 branch), start over at day 1, or remove. Starting over keeps old logs and doesn't use a weekly start (the limit counts `experiments.created_at`).
 - **"Before you started over"** section on Analysis (`earlierLogs()` in `consistency.ts`).
 - **Morning grace period:** until 12 pm, a blank yesterday on a check-in habit can be logged from a "Yesterday" section on Home (`canLogYesterday()`), marked "logged next morning" from `logs.logged_at`.
 
@@ -58,7 +73,7 @@ Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 - Read-only query: `npx supabase db query --remote=<ref> --read-only "select ..."`. Writes need `--yes`.
 - Deploy a function: `npx supabase functions deploy <name> --project-ref <ref> --no-verify-jwt --use-api --yes`. Redeploy `remind` whenever `consistency.ts` or `reminder.ts` changes (after `npm run shared`).
 - Function logs: the Management API endpoint `GET /v1/projects/<ref>/analytics/endpoints/logs` (ClickHouse SQL, one `logs` table, `source = 'function_edge_logs'`, at most 24 hours per query, about a day of retention on this plan).
-- Migrations in `supabase/migrations/` are already applied. `supabase/remind-cron.sql` is a template with a placeholder secret; the live cron job has the real one.
+- Migrations `0001` and `0002` in `supabase/migrations/` are applied; `0003` is not yet. `supabase/remind-cron.sql` is a template with a placeholder secret; the live cron job has the real one.
 
 **Secrets live only in:** Supabase Edge Function secrets (OpenRouter key, VAPID private key, cron secret), Cloudflare Pages variables (public values only), and GitHub repo secrets for the weekly keep-awake workflow. Never put the Supabase secret key, the OpenRouter key or the VAPID private key in client code, `.env` files that ship, or Cloudflare.
 
@@ -79,7 +94,7 @@ To let the owner try something that depends on the clock, make a throwaway HTML 
 ## Gotchas learned the hard way
 
 - A load without a confirmed session returns an empty list (RLS), which would wipe the offline copy. The store checks the session before every load; keep that.
-- Changing an experiment's days rescored the past, so the Edit screen forces a restart when days change.
+- Changing an experiment's days must never rescore the past: go through `changeDays()`, which keeps the old days in `pastSchedules`, and ask `isDue()` about a day instead of reading `scheduleDays`.
 - `weeklyStarts` must count the creation day, not `startDate`, or every restart uses a weekly slot.
 - A local preview can serve an old build from its service worker. Use a fresh browser context when checking visually.
 - Prettier and ESLint are not set up for this repo; don't reformat files.

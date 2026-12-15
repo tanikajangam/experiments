@@ -90,14 +90,27 @@ export function DayPicker({ days, onChange }: { days: Weekday[]; onChange: (days
   )
 }
 
+/** What a Metric habit counts (New Experiment and Edit). */
+export function MeasureField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <label htmlFor="exp-measure" style={label}>
+        What will you measure?
+      </label>
+      <input id="exp-measure" type="text" value={value} onChange={(e) => onChange(e.target.value)} placeholder="# of job apps" style={field} />
+    </div>
+  )
+}
+
 export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: () => void; onCreated: (id: string) => void }) {
   const { experiments, firstRun } = useStore()
   const [title, setTitle] = useState('')
   const [days, setDays] = useState<Weekday[]>([0, 1, 2, 3, 4, 5, 6])
   const [where, setWhere] = useState('')
   const [why, setWhy] = useState('')
-  const [tracking, setTracking] = useState<'check' | 'picture'>('check')
+  const [tracking, setTracking] = useState<'check' | 'picture' | 'metric'>('check')
   const [photoTarget, setPhotoTarget] = useState(1)
+  const [measure, setMeasure] = useState('')
 
   // Voice fills only what was said; everything stays editable before Start experiment.
   const voice = useVoice('create', (f) => {
@@ -109,12 +122,12 @@ export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: (
   const status = voiceStatus(voice.state)
 
   const limit = weeklyStarts(experiments, today)
-  const valid = title.trim().length > 0 && days.length > 0 && !limit.limitReached
+  const valid = title.trim().length > 0 && days.length > 0 && (tracking !== 'metric' || measure.trim().length > 0) && !limit.limitReached
 
   // Pressed while the mic is on: stop, let the form fill in, then start (the user's request, Dec 11).
   const start = useAfterVoice(voice, () => {
     if (!valid) return
-    const id = store.createExperiment({ title, days, where, why, tracking, photoTarget }, today)
+    const id = store.createExperiment({ title, days, where, why, tracking, photoTarget, measure }, today)
     if (!id) return
     haptic('tap')
     onCreated(id)
@@ -189,10 +202,15 @@ export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: (
             <button aria-pressed={tracking === 'picture'} onClick={() => setTracking('picture')} style={pill(tracking === 'picture')}>
               Picture
             </button>
-            <button aria-pressed={false} disabled style={{ ...pill(false), background: 'transparent', color: C.ink2, borderColor: C.rule }}>
-              Metric · soon
+            <button aria-pressed={tracking === 'metric'} onClick={() => setTracking('metric')} style={pill(tracking === 'metric')}>
+              Metric
             </button>
           </div>
+          {tracking === 'metric' && (
+            <div style={{ marginTop: 14 }}>
+              <MeasureField value={measure} onChange={setMeasure} />
+            </div>
+          )}
           {tracking === 'picture' && (
             // Not in the prototype (step 7): photos a day that make the day done. Fixed once it starts.
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '6px 6px 6px 14px', background: C.card, borderRadius: 14 }}>

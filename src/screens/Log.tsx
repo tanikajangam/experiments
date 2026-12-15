@@ -1,6 +1,8 @@
-// Log today: yes or not today, with an optional note.
+// Log a day: yes or not today, then the measure (Metric habits) or a note. Home's x and check both open
+// this, so logging always takes a moment's thought (the user's request, Dec 15). Before noon it also logs
+// yesterday: `a` and `today` are then as of yesterday.
 import { useState, type ReactNode } from 'react'
-import { WINDOW, formatDay, logPreview, type Analysis, type DateKey } from '../lib/consistency.ts'
+import { WINDOW, formatDay, logMissing, logPreview, type Analysis, type DateKey } from '../lib/consistency.ts'
 import { BackIcon, C, CheckIcon, CrossIcon, ease, eyebrow, haptic, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
 
@@ -11,20 +13,30 @@ const PHASE_PROMPTS: Record<string, string> = {
   Decision: 'Anything worth remembering?',
 }
 
+/** What the button says until there's enough to log. */
+const MISSING = { choice: 'Choose one to log', number: 'Add the number to log', note: 'Add a note to log' }
+
 interface Props {
   a: Analysis
   today: DateKey
   /** Starting answer: today's log if there is one, otherwise what was tapped on Home. */
   initialDone: boolean | null
   initialNote: string
+  /** Metric habits: the number already logged, if any. */
+  initialValue?: number | null
+  /** Logging yesterday, in the morning grace period. */
+  yesterday?: boolean
   onBack: () => void
-  onSubmit: (done: boolean, note: string) => void
+  onSubmit: (done: boolean, note: string, value: number | null) => void
   onClear: () => void
 }
 
-export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onClear }: Props) {
+export function Log({ a, today, initialDone, initialNote, initialValue = null, yesterday = false, onBack, onSubmit, onClear }: Props) {
   const [done, setDone] = useState<boolean | null>(initialDone)
   const [note, setNote] = useState(initialNote)
+  const [value, setValue] = useState<number | null>(initialValue)
+  const measure = a.metric ? a.ex.measure! : null
+  const missing = logMissing(a.ex, done, note, value)
   const yes = done === true
   const no = done === false
 
@@ -36,7 +48,7 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
   const status = voiceStatus(voice.state)
   // Pressed while the mic is on: stop, let the note fill in, then log (the user's request, Dec 11).
   const submit = useAfterVoice(voice, () => {
-    if (done !== null) onSubmit(done, note)
+    if (done !== null && !missing) onSubmit(done, note, done ? value : null)
   })
 
   const pick = (v: boolean) => () => {
@@ -59,7 +71,7 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
       bg: yes ? C.green : no ? C.miss : 'transparent',
       bd: yes ? C.green : no ? C.miss : C.green,
       bs: 'solid',
-      label: 'today',
+      label: yesterday ? 'yesterday' : 'today',
       labelColor: C.greenText,
       labelWeight: 600,
     },
@@ -67,6 +79,9 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
   while (strip.length < WINDOW) strip.push({ h: 40, bg: 'transparent', bd: '#B9B3A6', bs: 'dashed', label: '', labelColor: C.ink2, labelWeight: 400 })
 
   const preview = logPreview(a, done)
+  // While the mic is on, the words may still fill in what's missing, so the button stays live.
+  const blocked = missing !== null && !submit.busy
+  const prompt = no ? 'What got in the way?' : PHASE_PROMPTS[a.phase] || 'How it went, what got in the way'
   const canClear = a.loggedToday && !a.complete
 
   return (
@@ -89,17 +104,20 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
       >
         {a.dayNum}
       </span>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 26, padding: `${TOP} 24px 24px`, flex: 1, position: 'relative' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: measure ? 20 : 26, padding: `${TOP} 24px ${measure ? 16 : 24}px`, flex: 1, position: 'relative' }}>
         <button onClick={onBack} aria-label="Back" style={roundIconButton}>
           <BackIcon />
         </button>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 30 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: measure ? 18 : 30 }}>
           <span style={eyebrow}>
             Day {a.dayNum}/65 · {a.phase}
           </span>
           <h1 style={{ margin: 0, fontSize: 32, fontWeight: 500, lineHeight: 1.15, color: C.ink, textWrap: 'balance' }}>{a.title}</h1>
-          <span style={{ fontSize: 14, color: C.ink2 }}>{formatDay(today)}</span>
+          <span style={{ fontSize: 14, color: C.ink2 }}>
+            {formatDay(today)}
+            {yesterday ? ' · yesterday' : ''}
+          </span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -137,10 +155,12 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
             </ChoiceButton>
             <ChoiceButton pressed={no} onClick={pick(false)} bg={no ? C.red : C.card} fg={no ? '#FFFFFF' : C.ink} bd={no ? C.red : C.card}>
               <CrossIcon size={26} width={2.4} />
-              Not today
+              {yesterday ? 'No' : 'Not today'}
             </ChoiceButton>
           </div>
         </div>
+
+        {yes && measure && <MeasureQuestion measure={measure} value={value} onChange={setValue} last={lastAnswer(a, today)} />}
 
         {no && a.ex.why && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingLeft: 14, borderLeft: `2px solid ${C.rule}`, animation: `riseIn 320ms ${ease} both` }}>
@@ -151,15 +171,15 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <label htmlFor="log-note" style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.3, color: C.ink2 }}>
-            A note for future you <span style={{ fontWeight: 400 }}>(optional)</span>
+            A note for future you{yes && measure && <span style={{ fontWeight: 400 }}> (optional)</span>}
           </label>
           <div style={{ position: 'relative' }}>
             <textarea
               id="log-note"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              rows={3}
-              placeholder={no ? 'What got in the way?' : PHASE_PROMPTS[a.phase] || 'How it went, what got in the way'}
+              rows={measure ? 2 : 3}
+              placeholder={yesterday ? prompt.replace('today', 'yesterday') : prompt}
               style={{
                 boxSizing: 'border-box',
                 padding: '14px 60px 14px 16px',
@@ -194,10 +214,10 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
       <div style={{ ...stickyBar, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
         <button
           onClick={() => submit.run()}
-          disabled={(done === null && !submit.busy) || submit.pending}
-          style={{ ...primaryButton, background: done === null && !submit.busy ? C.disabledBg : C.green, color: done === null && !submit.busy ? C.disabledFg : '#FFFFFF' }}
+          disabled={blocked || submit.pending}
+          style={{ ...primaryButton, background: blocked ? C.disabledBg : C.green, color: blocked ? C.disabledFg : '#FFFFFF' }}
         >
-          {submit.pending ? 'Saving what you said…' : yes ? 'Log it' : no ? 'Log the miss' : submit.busy ? 'Stop and log' : 'Choose one to log'}
+          {submit.pending ? 'Saving what you said…' : blocked ? MISSING[missing!] : yes ? 'Log it' : no ? 'Log the miss' : 'Stop and log'}
         </button>
         {canClear && (
           <button
@@ -207,6 +227,64 @@ export function Log({ a, today, initialDone, initialNote, onBack, onSubmit, onCl
             Clear today’s log
           </button>
         )}
+      </div>
+    </div>
+  )
+}
+
+/** The most recent number before `today`, for "Last time". */
+function lastAnswer(a: Analysis, today: DateKey): number | null {
+  const days = Object.keys(a.ex.logs).filter((d) => d < today && a.ex.logs[d].done && typeof a.ex.logs[d].value === 'number')
+  return days.length ? a.ex.logs[days.sort()[days.length - 1]].value! : null
+}
+
+const MAX_VALUE = 9999
+
+/** The number for a Metric habit. It starts empty: the number has to be given. */
+function MeasureQuestion({ measure, value, onChange, last }: { measure: string; value: number | null; onChange: (v: number | null) => void; last: number | null }) {
+  const stepButton = (n: number, text: string, name: string, size: number) => (
+    <button
+      type="button"
+      onClick={() => {
+        haptic('tick')
+        onChange(Math.min(MAX_VALUE, Math.max(0, (value ?? 0) + n)))
+      }}
+      aria-label={name}
+      style={{ width: 52, height: 52, flexShrink: 0, borderRadius: 999, border: `1.5px solid ${C.rule}`, background: 'transparent', color: C.ink, fontSize: size, fontWeight: size < 20 ? 500 : 400, cursor: 'pointer' }}
+    >
+      {text}
+    </button>
+  )
+  const bigSteps = Math.max(last ?? 0, value ?? 0) >= 10
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, animation: `riseIn 320ms ${ease} both` }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
+        <label htmlFor="log-value" style={{ fontSize: 18, fontWeight: 500 }}>
+          {measure}
+        </label>
+        {last !== null && <span style={{ fontSize: 12, color: C.ink2, textAlign: 'right' }}>Last time: {last}</span>}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, padding: 8, background: C.card, borderRadius: 18 }}>
+        {bigSteps && stepButton(-5, '−5', 'Five fewer', 14)}
+        {stepButton(-1, '−', 'One fewer', 22)}
+        <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          {/* Tap the number to type it: quicker than + for something like 45 minutes. */}
+          <input
+            id="log-value"
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            value={value === null ? '' : String(value)}
+            placeholder="–"
+            onChange={(e) => {
+              const digits = e.target.value.replace(/\D/g, '').slice(0, 4)
+              onChange(digits ? Number(digits) : null)
+            }}
+            style={{ width: '100%', boxSizing: 'border-box', border: 0, padding: 0, borderRadius: 8, background: 'transparent', textAlign: 'center', fontSize: 44, lineHeight: 1, fontWeight: 500, color: C.ink, ...serif }}
+          />
+        </span>
+        {stepButton(1, '+', 'One more', 22)}
+        {bigSteps && stepButton(5, '+5', 'Five more', 14)}
       </div>
     </div>
   )

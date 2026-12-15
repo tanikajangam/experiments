@@ -42,9 +42,14 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'Gym session, 71%, Day 39/65' })).toBeInTheDocument()
   })
 
-  it('the one-tap check logs today and the row shows the change', () => {
+  it('the check opens Log preset to Yes; it logs only once there’s a note, and the row shows the change', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Done today: Eat 3 meals a day' }))
+    expect(screen.getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'true')
+    expect(store.getState().experiments.find((e) => e.id === 'meals')!.logs['2026-11-10']).toBeUndefined()
+    expect(screen.getByRole('button', { name: 'Add a note to log' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('A note for future you'), { target: { value: 'Lunch at my desk' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Log it' }))
     expect(within(todayRow('Eat 3 meals a day')).getByText('Done')).toBeInTheDocument()
     expect(within(todayRow('Eat 3 meals a day')).getByText('1/7 → 2/7')).toBeInTheDocument()
   })
@@ -54,6 +59,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Not today: Wear retainer' }))
     expect(screen.getByRole('button', { name: /Not today/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('43% → 29%')).toBeInTheDocument() // the Log preview
+    fireEvent.change(screen.getByLabelText('A note for future you'), { target: { value: 'Left it at work' } })
     fireEvent.click(screen.getByRole('button', { name: 'Log the miss' }))
     expect(within(todayRow('Wear retainer')).getByText('Missed')).toBeInTheDocument()
     expect(within(todayRow('Wear retainer')).getByText('43% → 29%')).toBeInTheDocument()
@@ -62,6 +68,8 @@ describe('App', () => {
   it('logging yes on day 65 opens the celebration, then Decide, and tracking stops', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Done today: Stretch before bed' }))
+    fireEvent.change(screen.getByLabelText('A note for future you'), { target: { value: 'Last one' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Log it' }))
     expect(screen.getByText('You actually did it.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reflect on it' }))
     fireEvent.click(screen.getByRole('button', { name: 'Around the middle' }))

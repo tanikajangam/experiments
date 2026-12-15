@@ -17,7 +17,7 @@ describe('voice: audio formats', () => {
 
 describe('voice: the Decide prompt', () => {
   it('is the design doc’s prompt, word for word', () => {
-    const doc = readFileSync(join(process.cwd(), 'design/system-design.md'), 'utf8')
+    const doc = readFileSync(join(process.cwd(), 'design/system-design.md'), 'utf8').replace(/\r\n/g, '\n') // Windows checkouts
     const block = doc.split('```markdown\n').find((b) => b.startsWith('You are filling a form'))!.split('\n```')[0]
     expect(prompt('decide', 'it got easier')).toBe(block.replace('{transcript}', 'it got easier'))
   })

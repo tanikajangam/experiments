@@ -84,13 +84,29 @@ describe('the Yesterday section on Home', () => {
     store.reset({ experiments: [retainer()] })
   })
 
-  it('shows yesterday’s blanks before noon, and a tap logs it', () => {
+  it('shows yesterday’s blanks before noon; a tap opens Log for yesterday, and the note logs it', () => {
     vi.setSystemTime(new Date(2026, 10, 10, 8, 30))
     render(<App />)
     expect(screen.getByRole('heading', { name: 'Yesterday' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Did it yesterday: Wear my retainer' }))
+    expect(screen.getByText(/Mon, Nov 9/)).toHaveTextContent('Mon, Nov 9 · yesterday')
+    expect(screen.getByText(/Day 8\/65/)).toBeInTheDocument()
+    expect(store.getState().experiments[0].logs[Y]).toBeUndefined()
+    fireEvent.change(screen.getByLabelText('A note for future you'), { target: { value: 'Fell asleep early' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Log it' }))
     expect(screen.queryByRole('heading', { name: 'Yesterday' })).toBeNull()
-    expect(store.getState().experiments[0].logs[Y]).toMatchObject({ done: true, late: true })
+    expect(store.getState().experiments[0].logs[Y]).toEqual({ done: true, late: true, note: 'Fell asleep early' })
+  })
+
+  it('if noon passes while the note is being written, nothing is logged and it says why', () => {
+    vi.setSystemTime(new Date(2026, 10, 10, 11, 58))
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Did it yesterday: Wear my retainer' }))
+    fireEvent.change(screen.getByLabelText('A note for future you'), { target: { value: 'Wore it' } })
+    vi.setSystemTime(new Date(2026, 10, 10, 12, 1))
+    fireEvent.click(screen.getByRole('button', { name: 'Log it' }))
+    expect(store.getState().experiments[0].logs[Y]).toBeUndefined()
+    expect(store.getState().problem?.message).toContain('past 12 pm')
   })
 
   it('is gone after noon', () => {

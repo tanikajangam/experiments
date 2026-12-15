@@ -4,7 +4,7 @@
 // and unlogged, and if so sends one web push. Returns counts only, never personal data.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
 import webpush from 'npm:web-push@3.6.7'
-import type { Experiment } from '../_shared/consistency.ts'
+import type { Experiment, PastSchedule } from '../_shared/consistency.ts'
 import { reminderDay, reminderText, toLog } from '../_shared/reminder.ts'
 
 const env = (name: string) => Deno.env.get(name) ?? ''
@@ -35,8 +35,9 @@ interface ExperimentRow {
   id: string
   title: string
   schedule_days: number[]
+  past_schedules: PastSchedule[] | null
   start_date: string
-  tracking: 'check' | 'picture'
+  tracking: 'check' | 'picture' | 'metric'
   photo_target: number | null
   logs: { day: string; done: boolean }[] | null
   photos: { day: string; added_on: string }[] | null
@@ -67,7 +68,7 @@ Deno.serve(async (req) => {
 
     const { data: rows, error: exError } = await db
       .from('experiments')
-      .select('id, title, schedule_days, start_date, tracking, photo_target, logs(day, done), photos(day, added_on)')
+      .select('id, title, schedule_days, past_schedules, start_date, tracking, photo_target, logs(day, done), photos(day, added_on)')
       .eq('user_id', p.id)
     if (exError) {
       summary.failed++
@@ -77,6 +78,7 @@ Deno.serve(async (req) => {
       id: r.id,
       title: r.title,
       scheduleDays: r.schedule_days,
+      pastSchedules: r.past_schedules ?? [],
       startDate: r.start_date,
       tracking: r.tracking,
       // Picture habits: the photos are the log (consistency.ts dayLog), so a met target isn't nagged.

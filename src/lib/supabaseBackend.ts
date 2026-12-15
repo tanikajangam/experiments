@@ -88,7 +88,7 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
         client
           .from('experiments')
           .select(
-            'id, title, where_note, why_note, schedule_days, tracking, photo_target, start_date, created_at, logs(day, done, note, logged_at), decisions(*), ' +
+            'id, title, where_note, why_note, schedule_days, past_schedules, tracking, photo_target, measure, start_date, created_at, logs(day, done, note, value, logged_at), decisions(*), ' +
               'photos(id, day, added_on, taken_at, source, path, thumb_path, bytes, sha256)',
           )
           .order('created_at'),
