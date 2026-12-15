@@ -15,7 +15,7 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 
 ## Built, not live yet (Dec 15)
 
-On the local branch `metric-and-schedule-history`. The rules are in `CLAUDE.md`, the reasons in `design/metric-and-schedule.md`.
+On the branch `metric-and-schedule-history` (pushed to GitHub, not merged). The rules are in `CLAUDE.md`, the reasons in `design/metric-and-schedule.md`.
 
 - **Metric habits** (a check-in plus one number), for new experiments and for a running check-in, without restarting.
 - **Changing the days keeps the history.**
