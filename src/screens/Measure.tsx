@@ -94,7 +94,7 @@ export function DayByDay({ notes, today }: { notes: Note[]; today: DateKey }) {
             <span style={{ fontSize: 11, color: C.ink2 }}>
               {formatDay(n.day)}
               {n.day === today ? ' · today' : ''} · <span style={{ color: n.result === 'done' ? C.ink2 : C.red }}>{n.result}</span>
-              {n.late ? ' · logged next morning' : ''}
+              {n.late ? ' · logged next day' : ''}
             </span>
             {typeof n.value === 'number' && (
               <span style={{ padding: '2px 10px', borderRadius: 999, border: `1.5px solid ${EDGE}`, fontSize: 11, fontWeight: 500 }}>{n.value}</span>

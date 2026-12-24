@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { addDays, analyze, type DateKey } from './lib/consistency.ts'
 import { seed } from './lib/seed.ts'
-import { currentDay, currentMinutes, store, useStore, type NewPhoto } from './store.ts'
+import { currentDay, store, useStore, type NewPhoto } from './store.ts'
 import { Analysis } from './screens/Analysis.tsx'
 import { Celebrate } from './screens/Celebrate.tsx'
 import { Create } from './screens/Create.tsx'
@@ -33,8 +33,8 @@ interface Nav {
   logReturn: 'home' | 'analysis'
   /** What was tapped on Home before opening Log: the x and the check open it with that answer picked. */
   logPreset: boolean | null
-  /** Logging yesterday, in the morning grace period. */
-  logYesterday?: boolean
+  /** Logging yesterday, in the grace period: its date, fixed when Log opens so midnight can't shift it. */
+  logYesterday?: DateKey | null
   /** The Home row text right after a log, e.g. "43% → 29%". */
   flash: { id: string; text: string } | null
   dialOpen: boolean
@@ -127,7 +127,7 @@ export default function App() {
   const goHome = () => go({ screen: 'home', dialOpen: false })
   const openAnalysis = (id: string) => go({ screen: 'analysis', selectedId: id })
   const openDecide = (id: string) => go({ screen: 'decide', selectedId: id })
-  const openLog = (id: string, ret: 'home' | 'analysis', preset: boolean | null = null, yesterday = false) => {
+  const openLog = (id: string, ret: 'home' | 'analysis', preset: boolean | null = null, yesterday: DateKey | null = null) => {
     if (preset !== null) haptic(preset ? 'tap' : 'no')
     go({ screen: 'log', selectedId: id, logReturn: ret, logPreset: preset, logYesterday: yesterday })
   }
@@ -163,12 +163,12 @@ export default function App() {
     })
   }
 
-  const writeYesterday = (id: string, done: boolean, note: string, value: number | null) => {
-    const result = store.logYesterday(id, done, today, currentMinutes(), note, value)
-    // Noon can pass while the note is being written.
+  const writeYesterday = (id: string, day: DateKey, done: boolean, note: string, value: number | null) => {
+    const result = store.logYesterday(id, day, done, currentDay(), note, value)
+    // Midnight can pass while the note is being written.
     if (result) haptic(done ? 'yes' : 'tap')
-    else store.notify('It’s past 12 pm, so yesterday can’t be logged any more.')
-    go({ screen: 'home', logYesterday: false })
+    else store.notify('It’s past midnight, so that day can’t be logged any more.')
+    go({ screen: 'home', logYesterday: null })
   }
 
   if (status === 'unconfigured') {
@@ -255,8 +255,8 @@ export default function App() {
         )
       }
       if (nav.logYesterday) {
-        // As of yesterday, so the day number, the strip and the preview are the ones for that day.
-        const yesterday = addDays(today, -1)
+        // As of that day, so the day number, the strip and the preview are the ones for that day.
+        const yesterday = nav.logYesterday
         return (
           <div className="app">
             <Log
@@ -267,7 +267,7 @@ export default function App() {
               initialDone={nav.logPreset}
               initialNote=""
               onBack={goHome}
-              onSubmit={(done, note, value) => writeYesterday(sel!.ex.id, done, note, value)}
+              onSubmit={(done, note, value) => writeYesterday(sel!.ex.id, yesterday, done, note, value)}
               onClear={() => {}}
             />
           </div>
@@ -397,8 +397,7 @@ export default function App() {
             onDecide={openDecide}
             onCreate={() => go({ screen: 'create' })}
             onPhotos={(id, files) => addPhotos(id, files, 'camera', 'home')}
-            minutesNow={currentMinutes()}
-            onYesterday={(id, done) => openLog(id, 'home', done, true)}
+            onYesterday={(id, done) => openLog(id, 'home', done, addDays(today, -1))}
           />
         </div>
       )

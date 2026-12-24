@@ -62,11 +62,11 @@ describe('changing the days keeps the history', () => {
     expect(['2026-11-08', '2026-11-11', '2026-11-12', '2026-11-15', '2026-11-19', '2026-11-22'].map((d) => isDue(second, d))).toEqual([true, false, true, false, false, true])
   })
 
-  it('on day 1 there is nothing to remember; the next morning still uses yesterday’s days', () => {
+  it('on day 1 there is nothing to remember; the next day still uses yesterday’s days', () => {
     expect(changeDays(habit({ startDate: TODAY }), MON_THU, TODAY).pastSchedules).toEqual([])
     const blankMonday = habit({ scheduleDays: [1] })
     const after: Experiment = { ...blankMonday, ...changeDays(blankMonday, [5], TODAY) }
-    expect(canLogYesterday(after, TODAY, 8 * 60)).toBe('2026-11-09')
+    expect(canLogYesterday(after, TODAY)).toBe('2026-11-09')
   })
 })
 

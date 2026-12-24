@@ -41,8 +41,6 @@ interface Props {
   onCreate: () => void
   /** Picture habits: photos from the camera on a today row. */
   onPhotos?: (id: string, files: File[]) => Promise<void>
-  /** Minutes since local midnight: before noon, yesterday's blanks can still be logged. */
-  minutesNow?: number
   /** Opens the Log screen for yesterday. */
   onYesterday?: (id: string, done: boolean) => void
 }
@@ -67,7 +65,7 @@ const headerNote: CSSProperties = { fontSize: 11, color: C.ink2, textAlign: 'rig
 const emptyLine: CSSProperties = { margin: 0, fontSize: 16, fontStyle: 'italic', color: C.ink2, padding: '2px 0', ...serif }
 const section: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 10 }
 
-export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit, onDecide, onCreate, onPhotos, minutesNow = 24 * 60, onYesterday }: Props) {
+export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit, onDecide, onCreate, onPhotos, onYesterday }: Props) {
   // One camera input for all photo rows: the tapped row's id is remembered, then the camera opens.
   const cameraFor = useRef<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -100,7 +98,7 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit
     }
   }
 
-  const yesterday = onYesterday ? analyzed.filter((a) => canLogYesterday(a.ex, today, minutesNow)) : []
+  const yesterday = onYesterday ? analyzed.filter((a) => canLogYesterday(a.ex, today)) : []
   const ready = analyzed.filter((a) => a.readyToDecide)
   const decided = analyzed.filter((a) => a.decided)
   const todayList = analyzed.filter((a) => a.dueToday && !a.complete)
@@ -162,12 +160,12 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit
           </section>
         )}
 
-        {/* Not in the prototype (see CLAUDE.md): the grace period for yesterday's blanks, until noon. */}
+        {/* Not in the prototype (see CLAUDE.md): the grace period for yesterday's blanks, until midnight. */}
         {yesterday.length > 0 && (
           <section style={section} aria-label="Yesterday">
             <div style={headerRow}>
               <h2 style={sectionHeading}>Yesterday</h2>
-              <span style={headerNote}>Not logged · you have until 12 pm</span>
+              <span style={headerNote}>Not logged · you have until midnight</span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', background: C.card, borderRadius: 16, overflow: 'hidden' }}>
               {yesterday.map((a, i) => (

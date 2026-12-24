@@ -18,7 +18,7 @@ export type Tier = 'new' | 'inconsistent' | 'semi' | 'mature'
 export interface DayLog {
   done: boolean
   note?: string
-  /** Logged the next morning, in the grace period (see canLogYesterday). */
+  /** Logged the next day, in the grace period (see canLogYesterday). */
   late?: boolean
   /** Metric habits: the number for that day, when it was done. Never changes the score. */
   value?: number | null
@@ -70,8 +70,6 @@ export interface Experiment {
 export const TRIAL_DAYS = 65
 /** The sliding window: the last 7 resolved scheduled days. */
 export const WINDOW = 7
-/** Until 12 pm, yesterday can still be logged if it was left blank. */
-export const GRACE_UNTIL_MINUTES = 12 * 60
 /** At most 3 new experiments may start per calendar week (Monday start). Starting one over isn't new. */
 export const WEEKLY_START_LIMIT = 3
 
@@ -193,13 +191,13 @@ export function occasions(ex: Experiment, today: DateKey): DateKey[] {
 }
 
 /**
- * The grace period: until noon, a check-in habit's yesterday can be logged if it was a scheduled day of
+ * The grace period: until the end of the next day, a check-in habit's yesterday can be logged if it was a scheduled day of
  * the trial and was left blank. Only a blank day: a logged "no" never becomes yes, and nothing older
  * than yesterday can be touched. Picture habits are left out (a photo counts only on its own day).
- * Returns yesterday's date when it can be logged, else null. `minutesNow` is local minutes after midnight.
+ * Returns yesterday's date when it can be logged, else null.
  */
-export function canLogYesterday(ex: Experiment, today: DateKey, minutesNow: number): DateKey | null {
-  if (minutesNow >= GRACE_UNTIL_MINUTES || ex.tracking === 'picture' || ex.decision) return null
+export function canLogYesterday(ex: Experiment, today: DateKey): DateKey | null {
+  if (ex.tracking === 'picture' || ex.decision) return null
   const y = addDays(today, -1)
   if (y < ex.startDate || y > lastDay(ex) || !isDue(ex, y) || ex.logs[y]) return null
   return y
@@ -407,7 +405,7 @@ export interface Note {
   day: DateKey
   result: 'done' | 'missed'
   text: string
-  /** Logged the next morning. */
+  /** Logged the next day. */
   late?: boolean
   /** Metric habits: the day's number (null when there wasn't one). */
   value?: number | null
@@ -442,7 +440,7 @@ export interface Analysis {
   /** Longest run of done days. */
   best: number
   doneTotal: number
-  /** Resolved days that were logged the next morning, in the grace period. */
+  /** Resolved days that were logged the next day, in the grace period. */
   lateTotal: number
   dueTotal: number
   /** Done over all resolved days, e.g. '84%', or '—' before anything is tracked. */

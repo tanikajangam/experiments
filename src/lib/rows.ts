@@ -72,7 +72,7 @@ export interface LoadedExperiment
   /** When the row was first written (set by the server, never sent back). */
   created_at?: string | null
   photo_target?: number | null
-  /** logged_at: when the row was first written, which shows a log made the next morning. */
+  /** logged_at: when the row was first written, which shows a log made the next day. */
   logs: (Omit<LogRow, 'experiment_id' | 'value'> & { value?: number | null; logged_at?: string | null })[] | null
   photos?: Omit<PhotoRow, 'experiment_id'>[] | null
   /** PostgREST embeds a one-to-one table as an object, but may send an array. */

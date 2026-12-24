@@ -1,5 +1,5 @@
 // Log a day: yes or not today, then the measure (Metric habits) or a note. Home's x and check both open
-// this, so logging always takes a moment's thought (the user's request, Dec 15). Before noon it also logs
+// this, so logging always takes a moment's thought (the user's request, Dec 15). It also logs
 // yesterday: `a` and `today` are then as of yesterday.
 import { useState, type ReactNode } from 'react'
 import { WINDOW, formatDay, logMissing, logPreview, type Analysis, type DateKey } from '../lib/consistency.ts'
@@ -24,7 +24,7 @@ interface Props {
   initialNote: string
   /** Metric habits: the number already logged, if any. */
   initialValue?: number | null
-  /** Logging yesterday, in the morning grace period. */
+  /** Logging yesterday, in the grace period. */
   yesterday?: boolean
   onBack: () => void
   onSubmit: (done: boolean, note: string, value: number | null) => void

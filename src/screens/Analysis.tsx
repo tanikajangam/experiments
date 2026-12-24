@@ -134,7 +134,7 @@ export function Analysis({
             <span style={{ fontSize: 14, fontWeight: 500 }}>Sliding average over time</span>
             <span style={{ fontSize: 11, color: C.ink2 }}>
               overall {a.overallPct} · {a.doneTotal}/{a.dueTotal}
-              {a.lateTotal > 0 ? ` · ${a.lateTotal} logged next morning` : ''}
+              {a.lateTotal > 0 ? ` · ${a.lateTotal} logged next day` : ''}
             </span>
           </div>
           {a.trend.length > 0 ? (
@@ -215,7 +215,7 @@ export function Analysis({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
                     <span style={{ fontSize: 11, color: C.ink2 }}>
                       {formatDay(note.day)} · {note.result}
-                      {note.late ? ' · logged next morning' : ''}
+                      {note.late ? ' · logged next day' : ''}
                     </span>
                     <span style={{ fontSize: 13, lineHeight: 1.4 }}>{note.text}</span>
                   </div>

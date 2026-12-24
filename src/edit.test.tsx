@@ -195,7 +195,7 @@ describe('edits and removal reach the server', () => {
 describe('the Edit screen', () => {
   const open = () => {
     render(<App />)
-    fireEvent.click(screen.getAllByText('No snacks')[0])
+    fireEvent.click(screen.getAllByText('No snacks').find((el) => el.closest('button'))!)
     fireEvent.click(screen.getByRole('button', { name: 'Change this experiment' }))
   }
 
@@ -238,7 +238,7 @@ describe('the Edit screen', () => {
   it('after starting over, Analysis lists what was logged before, without counting it', () => {
     store.editExperiment('snacks', same({ startOver: true }), TODAY)
     render(<App />)
-    fireEvent.click(screen.getAllByText('No snacks')[0])
+    fireEvent.click(screen.getAllByText('No snacks').find((el) => el.closest('button'))!)
     expect(screen.getByText('Before you started over')).toBeInTheDocument()
     expect(screen.getByText('Nov 2 to Nov 9: 1 done, 1 missed. These don’t count now.')).toBeInTheDocument()
     expect(screen.getByText('station snacks')).toBeInTheDocument()
@@ -258,7 +258,7 @@ describe('the Edit screen', () => {
   it('has no edit button once the decision is made', () => {
     store.reset({ experiments: [snacks({ startDate: '2026-09-01', decision: { outcome: 'keep', date: '2026-11-05' } })] })
     render(<App />)
-    fireEvent.click(screen.getAllByText('No snacks')[0])
+    fireEvent.click(screen.getAllByText('No snacks').find((el) => el.closest('button'))!)
     expect(screen.queryByRole('button', { name: 'Change this experiment' })).toBeNull()
   })
 })

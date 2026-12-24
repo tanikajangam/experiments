@@ -1,6 +1,6 @@
 # Handoff: where this project stands
 
-Last updated 2026-12-15. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
+Last updated 2026-12-24. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
 
 This repo is public. Nothing secret or personal belongs in this file or anywhere else in the repo.
 
@@ -29,7 +29,7 @@ These were requested in conversation on Dec 8 and are described in `CLAUDE.md`:
 
 - **Edit screen:** pencil on Analysis. Reword, change days (keeps the history since Dec 15), start over at day 1, or remove. Starting over keeps old logs and doesn't use a weekly start (the limit counts `experiments.created_at`).
 - **"Before you started over"** section on Analysis (`earlierLogs()` in `consistency.ts`).
-- **Morning grace period:** until 12 pm, a blank yesterday on a check-in habit can be logged from a "Yesterday" section on Home (`canLogYesterday()`), marked "logged next morning" from `logs.logged_at`.
+- **Grace period:** until the end of the next day (until 12 pm before Dec 24), a blank yesterday on a check-in habit can be logged from a "Yesterday" section on Home (`canLogYesterday()`), marked "logged next day" from `logs.logged_at`.
 
 Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 
@@ -39,7 +39,7 @@ Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 
 ## Open items
 
-1. **Grace period for already-logged days (undecided).** The owner asked whether a previous log can be edited. Today only a *blank* yesterday can be logged before noon. Offered: also allow changing yesterday's answer and note before noon. No answer yet; ask before building.
+1. **Grace period for already-logged days (undecided).** The owner asked whether a previous log can be edited. Today only a *blank* yesterday can be logged. Offered: also allow changing yesterday's answer and note. No answer yet; ask before building.
 2. **Editing a past day's note.** Suggested as safe (a note doesn't change the score). Not requested yet.
 3. **Mic permission asks every time on iPhone.** An iOS limit for home-screen apps. Offered: keep the mic stream for 5 minutes after a recording (the orange dot stays on meanwhile). No answer yet. See `release()` in `src/voice.tsx`.
 4. **Voice on the phone.** It failed with "402" on Dec 8 because the OpenRouter balance, shared with the owner's other projects, had run out. Credit was added and a test call passed. Not yet confirmed on the phone. If it fails with 402 again, the balance is empty again. The owner decided on Dec 11 to keep the existing OpenRouter key; an optional safeguard is a spending limit on that key in OpenRouter.

@@ -129,11 +129,6 @@ export function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone
 }
 
-/** Minutes since local midnight, for the grace period's noon cutoff. */
-export function currentMinutes(now: Date = new Date()): number {
-  return now.getHours() * 60 + now.getMinutes()
-}
-
 /** Today in the user's timezone. The day changes at local midnight. */
 export function currentDay(now: Date = new Date()): DateKey {
   return localDateKey(now, deviceTimeZone())
@@ -567,13 +562,13 @@ export const store = {
   },
 
   /**
-   * The grace period: log yesterday the next morning, before noon, if it was left blank. Marked as
-   * logged late. Returns the Home row text, or null if it's past noon or yesterday can't be logged.
+   * The grace period: log yesterday, any time today, if it was left blank. Marked as logged late.
+   * `day` is the day the Log screen was opened for: if midnight has passed since, it's no longer
+   * yesterday and nothing is saved. Returns the Home row text, or null if that day can't be logged.
    */
-  logYesterday(id: string, done: boolean, today: DateKey, minutesNow: number, note = '', value: number | null = null): { flash: string } | null {
+  logYesterday(id: string, day: DateKey, done: boolean, today: DateKey, note = '', value: number | null = null): { flash: string } | null {
     const ex = find(id)
-    const day = ex && canLogYesterday(ex, today, minutesNow)
-    if (!ex || !day) return null
+    if (!ex || canLogYesterday(ex, today) !== day) return null
     const before = analyze(ex, today)
     const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...keptValue(ex, done, value) } } }
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, after.logs[day].value) }])

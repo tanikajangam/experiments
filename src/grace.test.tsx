@@ -1,4 +1,4 @@
-// The grace period: until noon, yesterday can still be logged if it was left blank.
+// The grace period: until the end of the next day, a day can still be logged if it was left blank.
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
@@ -8,8 +8,6 @@ import { store, type StoredExperiment } from './store.ts'
 
 const TODAY = '2026-11-10' // a Tuesday; yesterday is Monday Nov 9
 const Y = '2026-11-09'
-const AM = 8 * 60
-const NOON = 12 * 60
 
 const retainer = (over: Partial<StoredExperiment> = {}): StoredExperiment => ({
   id: 'retainer',
@@ -22,22 +20,22 @@ const retainer = (over: Partial<StoredExperiment> = {}): StoredExperiment => ({
 })
 
 describe('canLogYesterday', () => {
-  it('allows a blank scheduled yesterday until noon', () => {
-    expect(canLogYesterday(retainer(), TODAY, AM)).toBe(Y)
-    expect(canLogYesterday(retainer(), TODAY, NOON - 1)).toBe(Y)
-    expect(canLogYesterday(retainer(), TODAY, NOON)).toBeNull()
+  it('allows a blank scheduled yesterday, and nothing older', () => {
+    expect(canLogYesterday(retainer(), TODAY)).toBe(Y)
+    // Two days on, it's the next blank day that can be logged, never Nov 9.
+    expect(canLogYesterday(retainer(), '2026-11-11')).toBe(TODAY)
   })
 
   it('never changes a logged day, an unscheduled day, or a day outside the trial', () => {
-    expect(canLogYesterday(retainer({ logs: { [Y]: { done: false } } }), TODAY, AM)).toBeNull()
-    expect(canLogYesterday(retainer({ scheduleDays: [2] }), TODAY, AM)).toBeNull()
-    expect(canLogYesterday(retainer({ startDate: TODAY }), TODAY, AM)).toBeNull()
-    expect(canLogYesterday(retainer({ startDate: '2026-09-05' }), TODAY, AM)).toBeNull() // day 65 was Nov 8
+    expect(canLogYesterday(retainer({ logs: { [Y]: { done: false } } }), TODAY)).toBeNull()
+    expect(canLogYesterday(retainer({ scheduleDays: [2] }), TODAY)).toBeNull()
+    expect(canLogYesterday(retainer({ startDate: TODAY }), TODAY)).toBeNull()
+    expect(canLogYesterday(retainer({ startDate: '2026-09-05' }), TODAY)).toBeNull() // day 65 was Nov 8
   })
 
   it('leaves out picture habits and decided experiments', () => {
-    expect(canLogYesterday(retainer({ tracking: 'picture', photoTarget: 1, photos: [] }), TODAY, AM)).toBeNull()
-    expect(canLogYesterday(retainer({ decision: { outcome: 'keep', date: Y } }), TODAY, AM)).toBeNull()
+    expect(canLogYesterday(retainer({ tracking: 'picture', photoTarget: 1, photos: [] }), TODAY)).toBeNull()
+    expect(canLogYesterday(retainer({ decision: { outcome: 'keep', date: Y } }), TODAY)).toBeNull()
   })
 })
 
@@ -47,24 +45,25 @@ describe('logging yesterday', () => {
   })
   const ex = () => store.getState().experiments[0] as Experiment
 
-  it('turns yesterday’s blank into done, marked as logged the next morning', () => {
+  it('turns yesterday’s blank into done, marked as logged the next day', () => {
     expect(analyze(ex(), TODAY).resolved.find((o) => o.day === Y)?.status).toBe('missed')
-    expect(store.logYesterday('retainer', true, TODAY, AM)).not.toBeNull()
+    expect(store.logYesterday('retainer', Y, true, TODAY)).not.toBeNull()
     expect(ex().logs[Y]).toEqual({ done: true, note: '', late: true })
     const a = analyze(ex(), TODAY)
     expect(a.resolved.find((o) => o.day === Y)?.status).toBe('done')
     expect(a.lateTotal).toBe(1)
   })
 
-  it('refuses after noon, and a second time', () => {
-    expect(store.logYesterday('retainer', true, TODAY, NOON)).toBeNull()
-    store.logYesterday('retainer', false, TODAY, AM)
-    expect(store.logYesterday('retainer', true, TODAY, AM)).toBeNull()
+  it('refuses once the next day is over, and a second time', () => {
+    expect(store.logYesterday('retainer', Y, true, '2026-11-11')).toBeNull()
+    expect(ex().logs).toEqual({})
+    store.logYesterday('retainer', Y, false, TODAY)
+    expect(store.logYesterday('retainer', Y, true, TODAY)).toBeNull()
     expect(ex().logs[Y].done).toBe(false)
   })
 })
 
-describe('a log written the next morning is recognised after a reload', () => {
+describe('a log written the next day is recognised after a reload', () => {
   const row = (logged_at: string): LoadedExperiment => ({
     id: 'e1', title: 'Retainer', where_note: null, why_note: null, schedule_days: [1], tracking: 'check', start_date: '2026-11-02',
     logs: [{ day: Y, done: true, note: null, logged_at }], decisions: null,
@@ -84,7 +83,7 @@ describe('the Yesterday section on Home', () => {
     store.reset({ experiments: [retainer()] })
   })
 
-  it('shows yesterday’s blanks before noon; a tap opens Log for yesterday, and the note logs it', () => {
+  it('shows yesterday’s blanks; a tap opens Log for yesterday, and the note logs it', () => {
     vi.setSystemTime(new Date(2026, 10, 10, 8, 30))
     render(<App />)
     expect(screen.getByRole('heading', { name: 'Yesterday' })).toBeInTheDocument()
@@ -98,20 +97,20 @@ describe('the Yesterday section on Home', () => {
     expect(store.getState().experiments[0].logs[Y]).toEqual({ done: true, late: true, note: 'Fell asleep early' })
   })
 
-  it('if noon passes while the note is being written, nothing is logged and it says why', () => {
-    vi.setSystemTime(new Date(2026, 10, 10, 11, 58))
+  it('if midnight passes while the note is being written, nothing is logged and it says why', () => {
+    vi.setSystemTime(new Date(2026, 10, 10, 23, 58))
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Did it yesterday: Wear my retainer' }))
     fireEvent.change(screen.getByLabelText('A note for future you'), { target: { value: 'Wore it' } })
-    vi.setSystemTime(new Date(2026, 10, 10, 12, 1))
+    vi.setSystemTime(new Date(2026, 10, 11, 0, 1))
     fireEvent.click(screen.getByRole('button', { name: 'Log it' }))
-    expect(store.getState().experiments[0].logs[Y]).toBeUndefined()
-    expect(store.getState().problem?.message).toContain('past 12 pm')
+    expect(store.getState().experiments[0].logs).toEqual({})
+    expect(store.getState().problem?.message).toContain('past midnight')
   })
 
-  it('is gone after noon', () => {
-    vi.setSystemTime(new Date(2026, 10, 10, 12, 5))
+  it('is still there late in the evening', () => {
+    vi.setSystemTime(new Date(2026, 10, 10, 23, 30))
     render(<App />)
-    expect(screen.queryByRole('heading', { name: 'Yesterday' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Yesterday' })).toBeInTheDocument()
   })
 })
