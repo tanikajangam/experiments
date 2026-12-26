@@ -1,7 +1,7 @@
 // The prototype's seed data (design/prototype.dc.html, `seed`), built relative to `today`.
 // Used by the tests and, until step 4, by the store.
 import type { StoredExperiment } from '../store.ts'
-import { addDays, occasions, weekday, type DateKey, type Weekday } from './consistency.ts'
+import { addDays, occasions, weekday, type DateKey, type DayLog, type TimeOfDay, type Weekday } from './consistency.ts'
 
 interface SeedNote {
   /** 0 = the most recent past scheduled day, 1 = the one before, … */
@@ -60,5 +60,31 @@ export function seed(today: DateKey): StoredExperiment[] {
       { ago: 0, text: 'Did not even think about it, just did it.' },
     ]),
     mk('grandma', 'Call grandma', [2, 6], 49 + sinceMonday, [3], 'Walk home from work', '', []),
+  ]
+}
+
+/**
+ * &more=1 on a start link: the seed with times of day, plus one Metric, one Ombre and one picture habit,
+ * to look at every kind of row. Made up, like the rest of the seed.
+ */
+export function seedMore(today: DateKey): StoredExperiment[] {
+  const times: Record<string, TimeOfDay> = { wake: 'morning', gym: 'evening', retainer: 'evening', stretch: 'evening', grandma: 'afternoon' }
+  const every = [0, 1, 2, 3, 4, 5, 6]
+  const base = { scheduleDays: every, why: '', tracking: 'metric' as const }
+  const ago = (n: number) => addDays(today, -n)
+  const days = <T,>(values: T[], log: (v: T) => DayLog) => Object.fromEntries(values.map((v, i) => [ago(values.length - i), log(v)]))
+  return [
+    ...seed(today).map((ex) => ({ ...ex, timeOfDay: times[ex.id] ?? null })),
+    {
+      ...base, id: 'outreach', title: 'Cold outreach', startDate: ago(8), measure: '# of messages', timeOfDay: 'afternoon', where: 'After lunch, one message before I open my email',
+      ramp: { start: 1, step: 1, every: 3, max: 5, from: ago(8) },
+      logs: days<[number | null, number, string]>([[1, 1, ''], [1, 1, 'Wrote to a founder'], [2, 1, ''], [1, 2, 'Only one today'], [2, 2, ''], [null, 0, 'Travelling'], [3, 2, ''], [2, 2, 'Got a reply']], ([value, target, note]) =>
+        value === null ? { done: false, note } : { done: true, note, value, target }),
+    },
+    {
+      ...base, id: 'water', title: 'Drink water', startDate: ago(5), measure: 'Litres', where: 'Fill the bottle when I sit down and again at lunch',
+      logs: days([1.5, 2, 2.25, 1.75, 2.5], (value) => ({ done: true, note: '', value })),
+    },
+    { ...base, id: 'timetable', title: 'Make a timetable', startDate: ago(3), tracking: 'picture', photoTarget: 2, photos: [], timeOfDay: 'morning', where: 'With my coffee: the plan, then the finished day', logs: {} },
   ]
 }

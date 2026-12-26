@@ -1,11 +1,11 @@
 // One experiment in detail: sliding consistency, the 65-day journey, the trend, notes, the decision.
 import type { CSSProperties } from 'react'
-import { WINDOW, addDays, analyze, earlierLogs, formatDay, formatDayShort, isDue, measureStats, photosCounted, scheduleLabel, type Analysis as A, type DateKey } from '../lib/consistency.ts'
+import { TIMES, WINDOW, addDays, analyze, earlierLogs, formatDay, formatDayShort, isDue, measureStats, photosCounted, scheduleLabel, type Analysis as A, type DateKey } from '../lib/consistency.ts'
 import { Collage, photosFor } from '../photos.tsx'
 import type { StoredPhoto } from '../store.ts'
 import { BackIcon, C, PencilIcon, ease, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { segmentColours } from './Home.tsx'
-import { DayByDay, MeasureCard } from './Measure.tsx'
+import { DayByDay, MeasureCard, NumberBadge } from './Measure.tsx'
 
 const card: CSSProperties = { display: 'flex', flexDirection: 'column', padding: 16, background: C.card, borderRadius: 16 }
 const cardHead: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }
@@ -52,9 +52,11 @@ export function Analysis({
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span style={eyebrow}>
-            {scheduleLabel(a.ex.scheduleDays)} · {a.ex.where || 'anywhere'}
+            {scheduleLabel(a.ex.scheduleDays)}
+            {a.ex.timeOfDay ? ` · ${TIMES.find((t) => t.id === a.ex.timeOfDay)!.name}` : ''}
           </span>
           <h1 style={{ margin: 0, fontSize: 32, fontWeight: 500, lineHeight: 1.15, color: C.ink, textWrap: 'balance' }}>{a.title}</h1>
+          {a.ex.where && <span style={{ fontSize: 15, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{a.ex.where}</span>}
           {a.ex.why && <span style={{ fontSize: 16, fontStyle: 'italic', lineHeight: 1.35, color: C.ink2, ...serif }}>{a.ex.why}</span>}
           {a.picture && (
             <span style={{ fontSize: 13, color: C.ink2 }}>
@@ -98,7 +100,7 @@ export function Analysis({
           </div>
         </div>
 
-        {stats?.lastLine && <MeasureCard measure={a.ex.measure!} stats={stats} />}
+        {stats && (stats.lastLine || a.ramp) && <MeasureCard measure={a.ex.measure!} stats={stats} ramp={a.complete ? null : a.ramp} />}
 
         <div style={{ ...card, gap: 10 }}>
           <div style={cardHead}>
@@ -234,10 +236,13 @@ export function Analysis({
             </span>
             {before.notes.map((note) => (
               <div key={note.day} style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '10px 14px', background: C.card, borderRadius: 14 }}>
-                <span style={{ fontSize: 11, color: C.ink2 }}>
-                  {formatDay(note.day)} · {note.done ? 'done' : 'missed'}
+                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <span style={{ fontSize: 11, color: C.ink2 }}>
+                    {formatDay(note.day)} · {note.done ? 'done' : 'missed'}
+                  </span>
+                  {note.value !== undefined && <NumberBadge value={note.value} />}
                 </span>
-                <span style={{ fontSize: 13, lineHeight: 1.4 }}>{note.text}</span>
+                {note.text && <span style={{ fontSize: 13, lineHeight: 1.4 }}>{note.text}</span>}
               </div>
             ))}
           </div>

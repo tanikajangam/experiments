@@ -22,6 +22,23 @@ export interface DayLog {
   late?: boolean
   /** Metric habits: the number for that day, when it was done. Never changes the score. */
   value?: number | null
+  /** Ombre habits: the target when the day was logged. Kept, so later changes never touch a past day. */
+  target?: number | null
+}
+
+/** The parts of the day an experiment can belong to. None = any time. */
+export type TimeOfDay = 'morning' | 'afternoon' | 'evening'
+
+/** Ombre: a Metric whose target goes up by `step` after every `every` days at target. */
+export interface Ramp {
+  start: number
+  step: number
+  /** Days at target before it goes up. */
+  every: number
+  /** The target never goes above this. Null = no limit. */
+  max: number | null
+  /** The first day this ramp applies; days before it have no target from it. */
+  from: DateKey
 }
 
 /** Days of the week that applied before an edit changed them, up to and including `until`. */
@@ -58,6 +75,10 @@ export interface Experiment {
   tracking?: 'check' | 'picture' | 'metric'
   /** Metric habits: what is measured. */
   measure?: string
+  /** Ombre habits (a Metric with a rising target). */
+  ramp?: Ramp | null
+  /** When in the day it happens, to group Home. Missing = any time. */
+  timeOfDay?: TimeOfDay | null
   /** Picture habits: photos per scheduled day that make it done (1–6). Set once, at the start. */
   photoTarget?: number
   /** Picture habits: the photos. */
@@ -207,7 +228,7 @@ export function canLogYesterday(ex: Experiment, today: DateKey): DateKey | null 
  * Logs from before day 1: what was saved before the experiment was started over (the old rule). They
  * never count; they're kept so you can see what didn't work. Notes newest first.
  */
-export function earlierLogs(ex: Experiment): { yes: number; no: number; first: DateKey | null; notes: { day: DateKey; done: boolean; text: string }[] } {
+export function earlierLogs(ex: Experiment): { yes: number; no: number; first: DateKey | null; notes: { day: DateKey; done: boolean; text: string; value?: number }[] } {
   const days = Object.keys(ex.logs)
     .filter((d) => d < ex.startDate)
     .sort()
@@ -216,9 +237,12 @@ export function earlierLogs(ex: Experiment): { yes: number; no: number; first: D
     no: days.filter((d) => !ex.logs[d].done).length,
     first: days[0] ?? null,
     notes: days
-      .filter((d) => ex.logs[d].note?.trim())
+      .filter((d) => ex.logs[d].note?.trim() || typeof ex.logs[d].value === 'number')
       .reverse()
-      .map((d) => ({ day: d, done: ex.logs[d].done, text: ex.logs[d].note!.trim() })),
+      .map((d) => {
+        const { done, note, value } = ex.logs[d]
+        return { day: d, done, text: note?.trim() ?? '', ...(typeof value === 'number' ? { value } : {}) }
+      }),
   }
 }
 
@@ -309,8 +333,25 @@ export function nextDue(ex: Experiment, today: DateKey): DateKey | null {
 // The measure (Metric habits)
 // ---------------------------------------------------------------------------
 
+/** A day's number, with its target if it had one: '20', or '3/5'. */
+export const numberText = (value: number, target?: number | null) => (typeof target === 'number' ? `${value}/${target}` : String(value))
 /** A day's number in words: 'Pages read: 20'. */
-export const valueText = (measure: string, value: number) => `${measure}: ${value}`
+export const valueText = (measure: string, value: number, target?: number | null) => `${measure}: ${numberText(value, target)}`
+
+/** Two decimals at most, so 0.1 + 0.2 is 0.3. */
+export const round2 = (n: number) => Math.round(n * 100) / 100
+/** The largest number a day can take. */
+export const MAX_VALUE = 9999
+
+/**
+ * What was typed, as a number: digits with at most two decimals. A comma counts as the decimal point
+ * (the iPhone keypad shows one in some regions). `text` is what the field should show, so '2.' can be typed.
+ */
+export function parseNumber(typed: string): { text: string; value: number | null } {
+  const m = /^(\d{0,4})\d*(\.\d{0,2})?/.exec(typed.replace(/,/g, '.').replace(/[^\d.]/g, ''))!
+  const text = m[1] + (m[2] ?? '')
+  return { text, value: /\d/.test(text) ? Number(text) : null }
+}
 
 /**
  * What is still missing before a day can be logged, or null when it's ready. Logging always takes a
@@ -320,6 +361,58 @@ export function logMissing(ex: Experiment, done: boolean | null, note: string, v
   if (done === null) return 'choice'
   if (ex.tracking === 'metric' && done) return value === null ? 'number' : null
   return note.trim() ? null : 'note'
+}
+
+// ---------------------------------------------------------------------------
+// Ombre: a target that goes up
+// ---------------------------------------------------------------------------
+
+export type RampForm = Omit<Ramp, 'from'>
+
+/** Whether these numbers make a ramp: it has to go up, and the limit can't be under the start. */
+export function validRamp(r: { [K in keyof RampForm]: number | null }): r is RampForm {
+  return r.start !== null && r.start >= 0 && r.step !== null && r.step > 0 && r.every !== null && Number.isInteger(r.every) && r.every >= 1 && r.every <= TRIAL_DAYS && (r.max === null || r.max >= r.start)
+}
+
+/**
+ * Where an Ombre stands going into `day`: the target, how many more days at target until it goes up,
+ * and what it goes up to (null at the limit). Only days that reached their target move it. A miss, a
+ * blank or a lower number holds it where it is, and it never goes down. Null before the ramp begins.
+ */
+export function rampAt(ex: Experiment, day: DateKey): { target: number; left: number; next: number | null } | null {
+  const r = ex.ramp
+  if (ex.tracking !== 'metric' || !r) return null
+  const from = r.from > ex.startDate ? r.from : ex.startDate
+  if (day < from) return null
+  const level = (hits: number) => Math.min(r.max ?? MAX_VALUE, round2(r.start + r.step * Math.floor(hits / r.every)))
+  let hits = 0
+  for (const d of Object.keys(ex.logs).sort()) {
+    if (d < from || d >= day) continue
+    const { done, value, target } = ex.logs[d]
+    if (done && typeof value === 'number' && value >= (target ?? level(hits))) hits++
+  }
+  const target = level(hits)
+  const next = level(hits + r.every)
+  return { target, left: r.every - (hits % r.every), next: next > target ? next : null }
+}
+
+/** Ombre: the target for a day. Once logged, it is the one saved with the log. */
+export function targetOn(ex: Experiment, day: DateKey): number | null {
+  return ex.logs[day]?.target ?? rampAt(ex, day)?.target ?? null
+}
+
+/** Where an Ombre stands now: today's target, or the coming one once today is logged. */
+export const rampNow = (ex: Experiment, today: DateKey) => rampAt(ex, newDaysStart(ex, today))
+
+/**
+ * Change an Ombre's numbers. The new ones apply from the first day not logged yet, starting at
+ * `form.start`; earlier days keep the target they were logged with. Unchanged numbers keep the progress.
+ */
+export function changeRamp(ex: Experiment, form: RampForm, today: DateKey): Ramp {
+  const now = rampNow(ex, today)
+  const r = ex.ramp
+  const same = now && r && form.start === now.target && form.step === r.step && form.every === r.every && form.max === r.max
+  return same ? r : { start: form.start, step: form.step, every: form.every, max: form.max, from: newDaysStart(ex, today) }
 }
 
 export interface MeasureDay {
@@ -342,8 +435,8 @@ export interface MeasureStats {
   max: number
 }
 
-/** One decimal under 10, where it shows; whole numbers above. */
-const roundAvg = (n: number) => String(n < 10 ? Math.round(n * 10) / 10 : Math.round(n))
+/** One decimal under 10 or when the numbers have decimals, where it shows; whole numbers otherwise. */
+const roundAvg = (n: number, decimals: boolean) => String(n < 10 || decimals ? Math.round(n * 10) / 10 : Math.round(n))
 
 /** The measure over time, from the days that were done and given a number. */
 export function measureStats(ex: Experiment, today: DateKey): MeasureStats | null {
@@ -357,7 +450,7 @@ export function measureStats(ex: Experiment, today: DateKey): MeasureStats | nul
   const values = days.filter((d) => d.value !== null).map((d) => d.value!)
   const last = values.slice(-WINDOW)
   const sum = (v: number[]) => v.reduce((a, b) => a + b, 0)
-  const avg = (v: number[]) => roundAvg(sum(v) / v.length)
+  const avg = (v: number[]) => roundAvg(sum(v) / v.length, values.some((x) => !Number.isInteger(x)))
   const n = values.length
   return {
     days,
@@ -367,6 +460,40 @@ export function measureStats(ex: Experiment, today: DateKey): MeasureStats | nul
     firstLine: n < 2 * WINDOW ? '' : `First ${WINDOW}: ${avg(values.slice(0, WINDOW))} a day`,
     max: Math.max(1, ...values),
   }
+}
+
+// ---------------------------------------------------------------------------
+// Time of day (how Home groups Today)
+// ---------------------------------------------------------------------------
+
+export const TIMES: { id: TimeOfDay | null; name: string }[] = [
+  { id: 'morning', name: 'Morning' },
+  { id: 'afternoon', name: 'Afternoon' },
+  { id: 'evening', name: 'Evening' },
+  { id: null, name: 'Any time' },
+]
+
+/** The part of the day an hour (0 to 23) is in: afternoon from 12, evening from 5 pm. */
+export const partOfDay = (hour: number): TimeOfDay => (hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening')
+
+export interface TimeGroup {
+  id: TimeOfDay | null
+  name: string
+  items: Analysis[]
+  logged: number
+  /** Open unless tapped: its time has come and something is left to log. */
+  open: boolean
+}
+
+/** Today's experiments by time of day, empty groups left out. Null when none has a time: one plain list. */
+export function groupByTime(list: Analysis[], now: TimeOfDay): TimeGroup[] | null {
+  if (!list.some((a) => a.ex.timeOfDay)) return null
+  const order = TIMES.map((t) => t.id)
+  return TIMES.map(({ id, name }) => {
+    const items = list.filter((a) => (a.ex.timeOfDay ?? null) === id)
+    const logged = items.filter((a) => a.loggedToday).length
+    return { id, name, items, logged, open: logged < items.length && (id === null || order.indexOf(id) <= order.indexOf(now)) }
+  }).filter((g) => g.items.length > 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -409,6 +536,8 @@ export interface Note {
   late?: boolean
   /** Metric habits: the day's number (null when there wasn't one). */
   value?: number | null
+  /** Ombre habits: the target that day. */
+  target?: number | null
 }
 
 export interface Analysis {
@@ -453,6 +582,10 @@ export interface Analysis {
   metric: boolean
   /** Metric habit: today's number in words, or ''. */
   todayValue: string
+  /** Ombre habit: today's target, else null. */
+  target: number | null
+  /** Ombre habit: the target from the next day to log on, and what comes after it. */
+  ramp: ReturnType<typeof rampAt>
   /** Picture habit: photos log it, not Yes/No. */
   picture: boolean
   /** Picture habit: photos per day that make it done. */
@@ -477,7 +610,7 @@ export interface Analysis {
   decisionText: string
   /** The 3 most recent notes, newest first. */
   notes: Note[]
-  /** Every note, newest first (a Metric habit's "Day by day"). */
+  /** Every note, newest first. A Metric habit's "Day by day": also the days with only a number. */
   allNotes: Note[]
 }
 
@@ -556,14 +689,15 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
   const dec = ex.decision ?? null
 
   const allNotes: Note[] = resolved
-    .filter((o) => ex.logs[o.day]?.note)
+    .filter((o) => ex.logs[o.day]?.note || (ex.tracking === 'metric' && typeof ex.logs[o.day]?.value === 'number'))
     .reverse()
     .map((o) => ({
       day: o.day,
       result: o.status === 'done' ? 'done' : 'missed',
-      text: ex.logs[o.day].note!,
+      text: ex.logs[o.day].note ?? '',
       ...(ex.logs[o.day].late ? { late: true } : {}),
       ...(ex.tracking === 'metric' ? { value: ex.logs[o.day].value ?? null } : {}),
+      ...(typeof ex.logs[o.day].target === 'number' ? { target: ex.logs[o.day].target } : {}),
     }))
 
   const standing = isNew ? `${resolved.length}/${WINDOW}` : `${pct}%`
@@ -611,7 +745,9 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
     loggedToday,
     todayResult: todayLog ? (todayLog.done ? 'Yes' : 'No') : '',
     metric: ex.tracking === 'metric' && !!ex.measure,
-    todayValue: ex.tracking === 'metric' && ex.measure && todayLog?.done && typeof todayLog.value === 'number' ? valueText(ex.measure, todayLog.value) : '',
+    todayValue: ex.tracking === 'metric' && ex.measure && todayLog?.done && typeof todayLog.value === 'number' ? valueText(ex.measure, todayLog.value, todayLog.target) : '',
+    target: targetOn(ex, today),
+    ramp: rampNow(ex, today),
     picture: ex.tracking === 'picture',
     photoTarget: photoTarget(ex),
     photosToday: photosCounted(ex, today),

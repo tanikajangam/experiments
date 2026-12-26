@@ -1,6 +1,6 @@
 # Handoff: where this project stands
 
-Last updated 2026-12-24. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
+Last updated 2026-12-25. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
 
 This repo is public. Nothing secret or personal belongs in this file or anywhere else in the repo.
 
@@ -10,8 +10,38 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
-- Everything described here is live.
-- Tests: 192 passing (`npm test`).
+- Everything described here is live, except "Waiting on a branch" below.
+- Tests: 221 passing on the branch (`npm test`), 192 on `main`.
+
+## Waiting on a branch (Dec 25, not live)
+
+Branch `overnight-2026-12-25`, built overnight for the owner to review. Reasons are in `design/ombre-and-home.md`.
+
+- **Every logged number shows.** "Day by day" left out days with a number but no note, and "Before you started over" never showed numbers. Both fixed.
+- **Picture page prompt.** The camera on Home now opens the picture page first: photos left, the habit's system, and the question to answer in the note.
+- **Ombre:** a Metric with a rising target.
+- **Home is shorter:** Today grouped by time of day, and the four tiers closed until tapped.
+- **Decimals.** They did not work: the field dropped the point, so typing 2.5 logged 25. Check earlier numbers that look ten times too big.
+- **"Where?" is now "What's your system?"** Old answers are kept in the same column.
+- **The n/3 counter** was right, except for an experiment started offline at the end of one week and saved in the next, which counted in the wrong week. Fixed.
+
+**Ombre decisions (the builder's, for the owner to confirm):**
+
+1. Below target still counts as done. The number has never changed the score (Dec 15), and this keeps it so.
+2. The target goes up after a number of days *at target*, not after a number of calendar days, so a bad week never makes it harder.
+3. A miss, a blank or a lower number holds the target. It never goes down. Beating the target counts as one day.
+4. Each log keeps the target it was made with. Changing the numbers applies from the first day not logged yet.
+5. "Start over at day 1" puts the target back to its first number.
+6. It starts as 1, up by 1, after 7 days at target, no limit. All four can be changed, decimals too.
+7. A check-in or Metric can become an Ombre in Edit, and an Ombre can go back to a plain Metric.
+
+**To go live, in this order:**
+
+1. Run `supabase/migrations/0005_ombre_and_time_of_day.sql` in the Supabase SQL Editor. It only adds three empty columns. It is safe with the current app, and safe to run twice.
+2. Merge the branch into `main` (Cloudflare deploys it), then tap Update on every installed copy.
+3. Optional: redeploy `transcribe`, so voice listens for a system instead of a place. `remind` still needs its earlier redeploy; nothing here adds to that.
+
+The order isn't critical: without the migration the app hides Ombre and time of day, sends none of the new columns, and everything else works (`loadExperiments()` in `backend.ts`). The number 0004 is skipped on purpose, for other unfinished work.
 
 ## Live since Dec 15
 
@@ -39,6 +69,7 @@ Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 
 ## Open items
 
+0. **Picture habits aren't in the Yesterday section (asked Dec 25, not built).** It follows the photo rule: a photo counts only if it was taken *and* added on its own day, so a row there would have nothing to offer that counts. Offered: let a photo *taken* yesterday, by the date inside it, still count if it's added before midnight today, the same grace check-ins have. That changes the photo rule, so it is the owner's choice.
 1. **Grace period for already-logged days (undecided).** The owner asked whether a previous log can be edited. Today only a *blank* yesterday can be logged. Offered: also allow changing yesterday's answer and note. No answer yet; ask before building.
 2. **Editing a past day's note.** Suggested as safe (a note doesn't change the score). Not requested yet.
 3. **Mic permission asks every time on iPhone.** An iOS limit for home-screen apps. Offered: keep the mic stream for 5 minutes after a recording (the orange dot stays on meanwhile). No answer yet. See `release()` in `src/voice.tsx`.
@@ -59,7 +90,7 @@ Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 | `npm run build` | Typecheck and build to `dist/` |
 | `npm run shared` | Copy the four rule files into `supabase/functions/_shared/` (a test fails if they drift) |
 
-**Preview links.** `?screen=home|welcome|setup|create|log|analysis|celebrate|decide` open screens on seed data, in memory only. Use these for visual checks; they never touch real data.
+**Preview links.** `?screen=home|welcome|setup|create|log|analysis|celebrate|decide` open screens on seed data, in memory only. Add `&more=1` for every tracking type with times of day. Use these for visual checks; they never touch real data.
 
 **Supabase.** One project holds the database, auth, Storage bucket `photos`, and two Edge Functions. Another app of the owner's shares the same project under `sb_`-prefixed names: leave those alone.
 
@@ -68,7 +99,7 @@ Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 - Read-only query: `npx supabase db query --remote=<ref> --read-only "select ..."`. Writes need `--yes`.
 - Deploy a function: `npx supabase functions deploy <name> --project-ref <ref> --no-verify-jwt --use-api --yes`. Redeploy `remind` whenever `consistency.ts` or `reminder.ts` changes (after `npm run shared`).
 - Function logs: the Management API endpoint `GET /v1/projects/<ref>/analytics/endpoints/logs` (ClickHouse SQL, one `logs` table, `source = 'function_edge_logs'`, at most 24 hours per query, about a day of retention on this plan).
-- Migrations in `supabase/migrations/` are all applied (`0003` on Dec 15). `supabase/remind-cron.sql` is a template with a placeholder secret; the live cron job has the real one.
+- Migrations `0001` to `0003` in `supabase/migrations/` are applied (`0003` on Dec 15). `0005` is not. `src/migrations.test.ts` runs them all on an in-process Postgres. `supabase/remind-cron.sql` is a template with a placeholder secret; the live cron job has the real one.
 
 **Secrets live only in:** Supabase Edge Function secrets (OpenRouter key, VAPID private key, cron secret), Cloudflare Pages variables (public values only), and GitHub repo secrets for the weekly keep-awake workflow. Never put the Supabase secret key, the OpenRouter key or the VAPID private key in client code, `.env` files that ship, or Cloudflare.
 

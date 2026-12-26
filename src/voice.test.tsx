@@ -97,7 +97,7 @@ describe('voice: the mic', () => {
     await waitFor(() => expect(screen.getByLabelText('Experiment title')).toHaveValue('Read 10 pages'))
     expect(screen.getByLabelText('Monday')).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByLabelText('Tuesday')).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByLabelText('Where?')).toHaveValue('On the train')
+    expect(screen.getByLabelText('What’s your system?')).toHaveValue('On the train')
     expect(store.getState().experiments).toHaveLength(0)
   })
 

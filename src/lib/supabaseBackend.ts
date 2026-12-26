@@ -1,8 +1,7 @@
 // The real Backend: supabase-js with the public URL and publishable key. Row Level Security on every
 // table means this key can only ever reach the signed-in user's own rows.
 import { FunctionsHttpError, createClient, isAuthRetryableFetchError, type AuthError } from '@supabase/supabase-js'
-import { classify, type Backend, type Loaded, type SendResult } from './backend.ts'
-import type { LoadedExperiment } from './rows.ts'
+import { classify, loadExperiments, type Backend, type SendResult } from './backend.ts'
 import type { FieldsFor, VoiceForm } from './voice.ts'
 
 /**
@@ -85,17 +84,11 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
       // Logs and the decision are embedded per experiment, so the 1000-row cap on a top-level
       // query applies to experiments (at most 3 a week), not to logs.
       const [experiments, profile] = await Promise.all([
-        client
-          .from('experiments')
-          .select(
-            'id, title, where_note, why_note, schedule_days, past_schedules, tracking, photo_target, measure, start_date, created_at, logs(day, done, note, value, logged_at), decisions(*), ' +
-              'photos(id, day, added_on, taken_at, source, path, thumb_path, bytes, sha256)',
-          )
-          .order('created_at'),
+        loadExperiments((columns) => client.from('experiments').select(columns).order('created_at')),
         client.from('profiles').select('timezone, reminder_on, reminder_time').eq('id', userId).maybeSingle(),
       ])
-      if (experiments.error || profile.error) return null
-      return { experiments: experiments.data as unknown as LoadedExperiment[], profile: profile.data } satisfies Loaded
+      if (!experiments || profile.error) return null
+      return { ...experiments, profile: profile.data }
     },
 
     async transcribe<F extends VoiceForm>(form: F, audio: string, format: string) {

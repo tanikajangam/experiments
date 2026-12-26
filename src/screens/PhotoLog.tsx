@@ -7,6 +7,7 @@ import { PhotoStrip, photosFor, usePhotoPicker } from '../photos.tsx'
 import type { StoredPhoto } from '../store.ts'
 import { BackIcon, C, CameraIcon, UploadIcon, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { VoiceButton, useVoice, voiceStatus } from '../voice.tsx'
+import { PHASE_PROMPTS } from './Log.tsx'
 
 interface Props {
   a: Analysis
@@ -59,6 +60,7 @@ export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack,
           </span>
           <h1 style={{ margin: 0, fontSize: 32, fontWeight: 500, lineHeight: 1.15, color: C.ink, textWrap: 'balance' }}>{a.title}</h1>
           <span style={{ fontSize: 14, color: C.ink2 }}>{formatDay(today)}</span>
+          {a.ex.where && <span style={{ fontSize: 15, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{a.ex.where}</span>}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
@@ -66,8 +68,8 @@ export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack,
             {a.photosToday}
             <span style={{ fontSize: 28, color: C.ink2 }}>/{a.photoTarget}</span>
           </span>
-          <span style={{ fontSize: 15, color: a.loggedToday ? C.greenText : C.ink2, fontWeight: a.loggedToday ? 500 : 400 }}>
-            {!a.dueToday ? 'Not scheduled today' : a.loggedToday ? 'Done for today' : `${left} more ${left === 1 ? 'photo' : 'photos'} today`}
+          <span style={{ fontSize: 18, fontWeight: 500, color: a.loggedToday ? C.greenText : a.dueToday ? C.ink : C.ink2 }}>
+            {!a.dueToday ? 'Not scheduled today' : a.loggedToday ? 'Done for today' : `${left} more ${left === 1 ? 'photo' : 'photos'} to take`}
           </span>
         </div>
 
@@ -103,8 +105,9 @@ export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack,
         </button>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <label htmlFor="photo-note" style={{ fontSize: 15, fontWeight: 500, lineHeight: 1.3, color: C.ink2 }}>
-            A note for future you <span style={{ fontWeight: 400 }}>(optional)</span>
+          {/* The question is the label, not a placeholder, so it stays while taking the photos and typing. */}
+          <label htmlFor="photo-note" style={{ fontSize: 18, fontWeight: 500, lineHeight: 1.3 }}>
+            {PHASE_PROMPTS[a.phase]}
           </label>
           <div style={{ position: 'relative' }}>
             <textarea
@@ -112,7 +115,7 @@ export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack,
               value={note}
               onChange={(e) => setNote(e.target.value)}
               rows={3}
-              placeholder="How it went, what got in the way"
+              placeholder="Optional"
               style={{
                 boxSizing: 'border-box',
                 padding: '14px 60px 14px 16px',

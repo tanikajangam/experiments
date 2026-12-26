@@ -49,6 +49,27 @@ export type SessionState = { kind: 'user'; userId: string } | { kind: 'none' } |
 export interface Loaded {
   experiments: LoadedExperiment[]
   profile: Pick<ProfileRow, 'timezone' | 'reminder_on' | 'reminder_time'> | null
+  /** The database has migration 0005 (time of day and Ombre). Until then the app hides both. */
+  newColumns?: boolean
+}
+
+const COLUMNS = 'id, title, where_note, why_note, schedule_days, past_schedules, tracking, photo_target, measure, start_date, created_at'
+const PHOTOS = 'photos(id, day, added_on, taken_at, source, path, thumb_path, bytes, sha256)'
+const BEFORE_0005 = `${COLUMNS}, logs(day, done, note, value, logged_at), decisions(*), ${PHOTOS}`
+const WITH_0005 = `${COLUMNS}, time_of_day, ramp, logs(day, done, note, value, target, logged_at), decisions(*), ${PHOTOS}`
+
+/**
+ * Load the experiments, asking for migration 0005's columns first. A database without them answers
+ * "undefined column" (42703): then ask again the old way, so the app works before and after it is run.
+ */
+export async function loadExperiments(
+  query: (columns: string) => PromiseLike<{ data: unknown; error: { code?: string } | null }>,
+): Promise<Pick<Loaded, 'experiments' | 'newColumns'> | null> {
+  const first = await query(WITH_0005)
+  if (!first.error) return { experiments: first.data as LoadedExperiment[], newColumns: true }
+  if (first.error.code !== '42703') return null
+  const old = await query(BEFORE_0005)
+  return old.error ? null : { experiments: old.data as LoadedExperiment[], newColumns: false }
 }
 
 export type AuthResult = { ok: true } | { ok: false; message: string }
@@ -77,6 +98,7 @@ export interface Snapshot {
   userId: string
   experiments: StoredExperiment[]
   reminder: Reminder
+  newColumns?: boolean
   queue: Op[]
 }
 

@@ -146,16 +146,20 @@ describe('photos: sync', () => {
 describe('photos: the screens', () => {
   const fakeProcessed = (takenAt: string | null, hash: string): ProcessedPhoto => ({ full: new Blob(['f']), thumb: new Blob(['t']), bytes: 1, sha256: hash, takenAt })
 
-  it('Home: a picture habit shows the camera and "0/3 photos"; a photo ticks it', async () => {
+  it('Home: the camera opens the picture page, which says how many photos and what to note; a photo ticks it', async () => {
     photoProcessor.current = async () => fakeProcessed(`${TODAY}T08:00:00`, `h-${++n}`)
     render(<App />)
     expect(screen.getByText(/0\/3 photos/)).toBeInTheDocument()
-    const input = screen.getByTestId('photo-input-camera') as HTMLInputElement
     fireEvent.click(screen.getByRole('button', { name: 'Take a photo: Eat 3 meals a day' }))
+    expect(screen.getByText('3 more photos to take')).toBeInTheDocument()
+    expect(screen.getByLabelText('What made today easier or harder?')).toBeInTheDocument()
+    const input = screen.getByTestId('photo-input-camera') as HTMLInputElement
     await act(async () => {
       fireEvent.change(input, { target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } })
     })
-    await waitFor(() => expect(screen.getByText(/1\/3 photos/)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('2 more photos to take')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByText(/1\/3 photos/)).toBeInTheDocument()
   })
 
   it('New Experiment: Picture with 3 photos a day', () => {
@@ -203,7 +207,7 @@ describe('photos: the screens', () => {
     await store.addPhotos('meals-pic', [shot(), shot(), shot()], TODAY)
     window.history.replaceState(null, '', '/')
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: /^Eat 3 meals a day,/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Eat 3 meals a day Day/ }))
     expect(screen.getByText('5 photos over 2 days')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Mon, Nov 9, 2 photos, missed' })).toHaveTextContent('Nov 9 · 0/3')
     fireEvent.click(screen.getByRole('button', { name: 'Tue, Nov 10, 3 photos' }))

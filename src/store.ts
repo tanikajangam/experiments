@@ -13,13 +13,18 @@ import {
   analyze,
   canLogYesterday,
   changeDays,
+  changeRamp,
   lastDay,
   localDateKey,
   logFlash,
+  targetOn,
+  validRamp,
   weeklyStarts,
   type DateKey,
   type Decision,
   type Experiment,
+  type RampForm,
+  type TimeOfDay,
   type Weekday,
 } from './lib/consistency.ts'
 import type { DecideAnswers } from './lib/decision.ts'
@@ -81,6 +86,8 @@ export interface AppState {
   reminder: Reminder
   /** True until the first experiment and its reminder are set up. */
   firstRun: boolean
+  /** The database can store time of day and Ombre (migration 0005). Until then the app hides both. */
+  newColumns: boolean
   /** The last attempt to reach the server failed. */
   offline: boolean
   /** Changes made on this phone that the server doesn't have yet. */
@@ -105,6 +112,9 @@ export interface NewExperiment {
   photoTarget?: number
   /** Metric habits: the question asked on days it was done. */
   measure?: string
+  /** Ombre: a Metric with a target that goes up. */
+  ramp?: RampForm
+  timeOfDay?: TimeOfDay | null
 }
 
 /** An edit to a running experiment. A check-in can become a Metric; nothing else about the tracking changes. */
@@ -117,11 +127,19 @@ export interface ExperimentEdit {
   startOver: boolean
   /** Turns a check-in into a Metric, or rewords a Metric's measure (its answer type stays). */
   measure?: string
+  /** A Metric's rising target (Ombre): numbers to set it, null to take it off, left out to keep it. */
+  ramp?: RampForm | null
+  timeOfDay?: TimeOfDay | null
 }
 
-/** The number to keep with a log: only for a Metric habit, and only on a day it was done. */
-const keptValue = (ex: Experiment, done: boolean, value: number | null) =>
-  ex.tracking === 'metric' && done && value !== null ? { value } : {}
+/** The number to keep with a log, and an Ombre's target: only for a Metric habit, and only on a day it was done. */
+const keptValue = (ex: Experiment, day: DateKey, done: boolean, value: number | null) => {
+  if (ex.tracking !== 'metric' || !done || value === null) return {}
+  const target = targetOn(ex, day)
+  return { value, ...(target === null ? {} : { target }) }
+}
+/** A log's target for the server: null clears it, undefined leaves it out while the column isn't there. */
+const sentTarget = (target: number | null | undefined) => (state.newColumns ? (target ?? null) : undefined)
 
 export const sameDays = (a: Weekday[], b: Weekday[]) => [...a].sort().join(',') === [...b].sort().join(',')
 
@@ -134,7 +152,7 @@ export function currentDay(now: Date = new Date()): DateKey {
   return localDateKey(now, deviceTimeZone())
 }
 
-const INITIAL: AppState = { status: 'loading', experiments: [], reminder: DEFAULT_REMINDER, firstRun: false, offline: false, pending: 0, problem: null }
+const INITIAL: AppState = { status: 'loading', experiments: [], reminder: DEFAULT_REMINDER, firstRun: false, newColumns: false, offline: false, pending: 0, problem: null }
 
 let state: AppState = INITIAL
 const listeners = new Set<() => void>()
@@ -162,6 +180,7 @@ let retryAttempts = 0
 let reloadAfterFlush = false
 const RETRY_MS = 8000
 const PENDING_SIGN_IN = 'experiments.signin'
+const SECTIONS = 'experiments.sections'
 
 export interface PendingSignIn {
   email: string
@@ -234,7 +253,7 @@ function find(id: string): StoredExperiment | undefined {
 
 function persist() {
   if (mode !== 'live' || !cache || !userId) return
-  void cache.write({ userId, experiments: state.experiments, reminder: state.reminder, queue })
+  void cache.write({ userId, experiments: state.experiments, reminder: state.reminder, newColumns: state.newColumns, queue })
 }
 
 /** Apply a local change, then queue its server writes (live mode only). */
@@ -398,6 +417,7 @@ function sync(): Promise<void> {
       offline: false,
       experiments: loaded.experiments.map((r) => experimentFromRow(r, deviceTimeZone())),
       reminder: reminderFromProfile(loaded.profile),
+      newColumns: loaded.newColumns ?? false,
     })
     persist()
     // The profile's timezone sets when the server's day ends (for reminders). Keep it on this device's.
@@ -428,7 +448,7 @@ export const store = {
     userId = null
     setQueue([])
     version++
-    set({ ...INITIAL, status: 'ready', ...next })
+    set({ ...INITIAL, status: 'ready', newColumns: true, ...next })
   },
 
   /** The build has no Supabase settings. */
@@ -465,7 +485,7 @@ export const store = {
     if (snap) {
       userId = snap.userId
       setQueue(snap.queue)
-      set({ status: 'ready', experiments: snap.experiments, reminder: snap.reminder })
+      set({ status: 'ready', experiments: snap.experiments, reminder: snap.reminder, newColumns: snap.newColumns ?? false })
     }
     const s = await b.session()
     if (s.kind === 'none') return signedOut()
@@ -529,6 +549,24 @@ export const store = {
     return backend.transcribe(form, audio, format)
   },
 
+  /** Which Home sections were opened or closed by hand. Today's groups last for the day. */
+  sections(today: DateKey): Record<string, boolean> {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SECTIONS) ?? '{}') as { day?: string; open?: Record<string, boolean> }
+      return Object.fromEntries(Object.entries(raw.open ?? {}).filter(([k]) => raw.day === today || !k.startsWith('today:')))
+    } catch {
+      return {}
+    }
+  },
+
+  setSection(id: string, open: boolean, today: DateKey) {
+    try {
+      localStorage.setItem(SECTIONS, JSON.stringify({ day: today, open: { ...store.sections(today), [id]: open } }))
+    } catch {
+      // Not critical.
+    }
+  },
+
   async sendCode(email: string) {
     if (!backend) return { ok: false as const, message: 'Not connected.' }
     return backend.sendCode(email.trim())
@@ -554,9 +592,9 @@ export const store = {
     if (!ex) return null
     const before = analyze(ex, today)
     if (!before.dueToday || before.complete) return null
-    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [today]: { done, note, ...keptValue(ex, done, value) } } }
+    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [today]: { done, note, ...keptValue(ex, today, done, value) } } }
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [
-      { kind: 'log', row: logToRow(id, today, done, note, after.logs[today].value) },
+      { kind: 'log', row: logToRow(id, today, done, note, after.logs[today].value, sentTarget(after.logs[today].target)) },
     ])
     return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === today }
   },
@@ -570,8 +608,8 @@ export const store = {
     const ex = find(id)
     if (!ex || canLogYesterday(ex, today) !== day) return null
     const before = analyze(ex, today)
-    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...keptValue(ex, done, value) } } }
-    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, after.logs[day].value) }])
+    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...keptValue(ex, day, done, value) } } }
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, after.logs[day].value, sentTarget(after.logs[day].target)) }])
     return { flash: logFlash(before, analyze(after, today)) }
   },
 
@@ -592,6 +630,8 @@ export const store = {
     if (!title || form.days.length === 0) return null
     const measure = form.tracking === 'metric' ? form.measure?.trim() : ''
     if (form.tracking === 'metric' && !measure) return null
+    const ramp = measure ? form.ramp : undefined
+    if (ramp && !validRamp(ramp)) return null
     if (weeklyStarts(state.experiments, today).limitReached) return null
     const id = crypto.randomUUID()
     const ex: StoredExperiment = {
@@ -605,9 +645,11 @@ export const store = {
       tracking: form.tracking,
       ...(form.tracking === 'picture' ? { photoTarget: Math.min(6, Math.max(1, Math.round(form.photoTarget ?? 1))), photos: [] } : {}),
       ...(measure ? { measure } : {}),
+      ...(ramp ? { ramp: { ...ramp, from: today } } : {}),
+      ...(form.timeOfDay ? { timeOfDay: form.timeOfDay } : {}),
       logs: {},
     }
-    commit({ experiments: [...state.experiments, ex] }, (uid) => [{ kind: 'experiment', row: experimentToRow(ex, uid) }])
+    commit({ experiments: [...state.experiments, ex] }, (uid) => [{ kind: 'experiment', row: experimentToRow(ex, uid, state.newColumns) }])
     return id
   },
 
@@ -624,9 +666,25 @@ export const store = {
     if (!ex || ex.decision || !title || edit.days.length === 0) return null
     const restart = edit.startOver
     const measure = ex.tracking === 'picture' ? '' : edit.measure?.trim()
+    if (edit.ramp && !validRamp(edit.ramp)) return null
+    const metric = ex.tracking === 'metric' || !!measure
+    // Starting over: the ramp starts over too, from the number given (or its first one).
+    const ramp = !metric
+      ? undefined
+      : edit.ramp === null
+        ? null
+        : restart
+          ? edit.ramp || ex.ramp
+            ? { ...(edit.ramp ?? ex.ramp!), from: today }
+            : undefined
+          : edit.ramp
+            ? changeRamp(ex, edit.ramp, today)
+            : undefined
     const next: StoredExperiment = {
       ...ex,
       title,
+      ...(ramp === undefined ? {} : { ramp }),
+      ...(edit.timeOfDay === undefined ? {} : { timeOfDay: edit.timeOfDay }),
       ...(restart
         ? { scheduleDays: [...edit.days], pastSchedules: [] }
         : sameDays(edit.days, ex.scheduleDays)
@@ -637,7 +695,7 @@ export const store = {
       why: edit.why.trim(),
       ...(restart ? { startDate: today, createdOn: ex.createdOn ?? ex.startDate } : {}),
     }
-    commit({ experiments: state.experiments.map((e) => (e.id === id ? next : e)) }, (uid) => [{ kind: 'experiment', row: experimentToRow(next, uid) }])
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? next : e)) }, (uid) => [{ kind: 'experiment', row: experimentToRow(next, uid, state.newColumns) }])
     return restart ? 'restarted' : 'saved'
   },
 

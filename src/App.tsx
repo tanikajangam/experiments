@@ -1,7 +1,7 @@
 // Screen navigation. All data goes through src/store.ts; every number comes from src/lib/consistency.ts.
 import { useEffect, useState } from 'react'
 import { addDays, analyze, type DateKey } from './lib/consistency.ts'
-import { seed } from './lib/seed.ts'
+import { seed, seedMore } from './lib/seed.ts'
 import { currentDay, store, useStore, type NewPhoto } from './store.ts'
 import { Analysis } from './screens/Analysis.tsx'
 import { Celebrate } from './screens/Celebrate.tsx'
@@ -53,7 +53,7 @@ export function isDemoLink(search: string = window.location.search): boolean {
 
 /**
  * Start-screen links, as in the prototype's canvas: ?screen=home|welcome|setup|create|log|analysis|celebrate|decide,
- * plus &firstRun=1, &newUser=1 and &dial=1. Lets each canvas frame be opened directly to compare side by side.
+ * plus &firstRun=1, &newUser=1, &dial=1, and &more=1 (every tracking type, with times of day; &id= picks one). Lets each canvas frame be opened directly to compare side by side.
  * These run in demo mode: seed data in memory, never sent to Supabase or saved on the device.
  */
 function startFromUrl(today: DateKey): Nav {
@@ -79,9 +79,10 @@ function startFromUrl(today: DateKey): Nav {
   if (start === 'setup') {
     experiments = [{ id: 'first', title: 'Eat 3 meals a day', scheduleDays: [0, 1, 2, 3, 4, 5, 6], startDate: today, where: '', why: '', tracking: 'check', logs: {} }]
   }
+  if (params.get('more') === '1') experiments = seedMore(today)
   store.reset({ experiments, firstRun })
   nav.selectedId =
-    start === 'setup' ? 'first' : start === 'decide' || start === 'celebrate' ? 'stretch' : start === 'analysis' ? 'gym' : start === 'log' ? 'retainer' : 'meals'
+    params.get('id') ?? (start === 'setup' ? 'first' : start === 'decide' || start === 'celebrate' ? 'stretch' : start === 'analysis' ? 'gym' : start === 'log' ? 'retainer' : 'meals')
   return nav
 }
 
@@ -396,7 +397,6 @@ export default function App() {
             onEdit={(id) => openLog(id, 'home')}
             onDecide={openDecide}
             onCreate={() => go({ screen: 'create' })}
-            onPhotos={(id, files) => addPhotos(id, files, 'camera', 'home')}
             onYesterday={(id, done) => openLog(id, 'home', done, addDays(today, -1))}
           />
         </div>

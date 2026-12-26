@@ -2,11 +2,13 @@
 // this, so logging always takes a moment's thought (the user's request, Dec 15). It also logs
 // yesterday: `a` and `today` are then as of yesterday.
 import { useState, type ReactNode } from 'react'
-import { WINDOW, formatDay, logMissing, logPreview, type Analysis, type DateKey } from '../lib/consistency.ts'
+import { MAX_VALUE, WINDOW, formatDay, logMissing, logPreview, round2, type Analysis, type DateKey } from '../lib/consistency.ts'
 import { BackIcon, C, CheckIcon, CrossIcon, ease, eyebrow, haptic, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
+import { NumberInput } from './NumberInput.tsx'
 
-const PHASE_PROMPTS: Record<string, string> = {
+/** What to note, by phase. */
+export const PHASE_PROMPTS: Record<string, string> = {
   'Initiation phase': 'What made today easier or harder?',
   'Momentum phase': 'Did it take less effort than last week?',
   'Integration phase': 'Did you have to think about it today?',
@@ -160,7 +162,7 @@ export function Log({ a, today, initialDone, initialNote, initialValue = null, y
           </div>
         </div>
 
-        {yes && measure && <MeasureQuestion measure={measure} value={value} onChange={setValue} last={lastAnswer(a, today)} />}
+        {yes && measure && <MeasureQuestion measure={measure} value={value} onChange={setValue} last={lastAnswer(a, today)} target={a.target} />}
 
         {no && a.ex.why && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingLeft: 14, borderLeft: `2px solid ${C.rule}`, animation: `riseIn 320ms ${ease} both` }}>
@@ -238,16 +240,14 @@ function lastAnswer(a: Analysis, today: DateKey): number | null {
   return days.length ? a.ex.logs[days.sort()[days.length - 1]].value! : null
 }
 
-const MAX_VALUE = 9999
-
 /** The number for a Metric habit. It starts empty: the number has to be given. */
-function MeasureQuestion({ measure, value, onChange, last }: { measure: string; value: number | null; onChange: (v: number | null) => void; last: number | null }) {
+function MeasureQuestion({ measure, value, onChange, last, target }: { measure: string; value: number | null; onChange: (v: number | null) => void; last: number | null; target: number | null }) {
   const stepButton = (n: number, text: string, name: string, size: number) => (
     <button
       type="button"
       onClick={() => {
         haptic('tick')
-        onChange(Math.min(MAX_VALUE, Math.max(0, (value ?? 0) + n)))
+        onChange(Math.min(MAX_VALUE, Math.max(0, round2((value ?? 0) + n))))
       }}
       aria-label={name}
       style={{ width: 52, height: 52, flexShrink: 0, borderRadius: 999, border: `1.5px solid ${C.rule}`, background: 'transparent', color: C.ink, fontSize: size, fontWeight: size < 20 ? 500 : 400, cursor: 'pointer' }}
@@ -255,31 +255,28 @@ function MeasureQuestion({ measure, value, onChange, last }: { measure: string; 
       {text}
     </button>
   )
-  const bigSteps = Math.max(last ?? 0, value ?? 0) >= 10
+  const bigSteps = Math.max(last ?? 0, value ?? 0, target ?? 0) >= 10
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, animation: `riseIn 320ms ${ease} both` }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
         <label htmlFor="log-value" style={{ fontSize: 18, fontWeight: 500 }}>
           {measure}
         </label>
-        {last !== null && <span style={{ fontSize: 12, color: C.ink2, textAlign: 'right' }}>Last time: {last}</span>}
+        <span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'baseline', gap: '0 10px', textAlign: 'right' }}>
+          {last !== null && <span style={{ fontSize: 12, color: C.ink2 }}>Last time: {last}</span>}
+          {target !== null && <span style={{ fontSize: 15, fontWeight: 500, color: C.greenText, whiteSpace: 'nowrap' }}>Target {target}</span>}
+        </span>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, padding: 8, background: C.card, borderRadius: 18 }}>
         {bigSteps && stepButton(-5, '−5', 'Five fewer', 14)}
         {stepButton(-1, '−', 'One fewer', 22)}
         <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
           {/* Tap the number to type it: quicker than + for something like 45 minutes. */}
-          <input
+          <NumberInput
             id="log-value"
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            value={value === null ? '' : String(value)}
+            value={value}
+            onChange={onChange}
             placeholder="–"
-            onChange={(e) => {
-              const digits = e.target.value.replace(/\D/g, '').slice(0, 4)
-              onChange(digits ? Number(digits) : null)
-            }}
             style={{ width: '100%', boxSizing: 'border-box', border: 0, padding: 0, borderRadius: 8, background: 'transparent', textAlign: 'center', fontSize: 44, lineHeight: 1, fontWeight: 500, color: C.ink, ...serif }}
           />
         </span>

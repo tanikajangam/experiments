@@ -38,6 +38,10 @@ describe('App', () => {
     for (const name of ['New Habits', 'Inconsistent Habits', 'Semimature Habits', 'Mature Habits']) {
       expect(screen.getByRole('heading', { name })).toBeInTheDocument()
     }
+    // Closed to a count until tapped, so Home stays short.
+    expect(screen.queryByRole('button', { name: 'Wear retainer, 43%, Day 28/65' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Inconsistent Habits 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Semimature Habits 1' }))
     expect(screen.getByRole('button', { name: 'Wear retainer, 43%, Day 28/65' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Gym session, 71%, Day 39/65' })).toBeInTheDocument()
   })
@@ -85,6 +89,7 @@ describe('App', () => {
     expect(screen.getByText('1/3 new experiments started this week')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Experiment title'), { target: { value: 'Read 10 pages' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start experiment' }))
+    fireEvent.click(screen.getByRole('button', { name: /^New Habits/ }))
     expect(screen.getByRole('button', { name: 'Read 10 pages, 0/7 tracked, Day 1/65' })).toBeInTheDocument()
   })
 

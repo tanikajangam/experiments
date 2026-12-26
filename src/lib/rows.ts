@@ -1,7 +1,7 @@
 // Translation between the app's shapes and the Supabase tables (supabase/migrations/).
 // Pure: no Supabase client, no clock.
 import type { Reminder, StoredExperiment, StoredPhoto } from '../store.ts'
-import { localDateKey, type DateKey, type PastSchedule } from './consistency.ts'
+import { localDateKey, type DateKey, type PastSchedule, type Ramp, type TimeOfDay } from './consistency.ts'
 import { summarize, type DecideAnswers } from './decision.ts'
 
 export interface ExperimentRow {
@@ -18,6 +18,9 @@ export interface ExperimentRow {
   /** Metric habits: what is counted. */
   measure: string | null
   start_date: DateKey
+  /** Migration 0005. Left out of writes until the database has the columns. */
+  time_of_day?: TimeOfDay | null
+  ramp?: Ramp | null
 }
 
 export interface PhotoRow {
@@ -41,6 +44,8 @@ export interface LogRow {
   note: string | null
   /** Metric habits: the number for that day. */
   value: number | null
+  /** Ombre habits: that day's target (migration 0005; left out until the database has it). */
+  target?: number | null
 }
 
 export interface DecisionRow {
@@ -83,7 +88,8 @@ export const DEFAULT_REMINDER: Reminder = { on: true, time: '20:00' }
 
 const blankToNull = (s: string | undefined) => (s && s.trim() ? s.trim() : null)
 
-export function experimentToRow(ex: StoredExperiment, userId: string): ExperimentRow {
+/** `newColumns`: the database has migration 0005, so its columns can be sent. */
+export function experimentToRow(ex: StoredExperiment, userId: string, newColumns = false): ExperimentRow {
   return {
     id: ex.id,
     user_id: userId,
@@ -96,11 +102,22 @@ export function experimentToRow(ex: StoredExperiment, userId: string): Experimen
     photo_target: ex.tracking === 'picture' ? (ex.photoTarget ?? 1) : null,
     measure: blankToNull(ex.measure),
     start_date: ex.startDate,
+    ...(newColumns ? { time_of_day: ex.timeOfDay ?? null, ramp: ex.ramp ?? null } : {}),
   }
 }
 
-export function logToRow(experimentId: string, day: DateKey, done: boolean, note: string, value: number | null = null): LogRow {
-  return { experiment_id: experimentId, day, done, note: blankToNull(note), value }
+/** `target`: undefined leaves the column out (the database doesn't have it yet). */
+export function logToRow(experimentId: string, day: DateKey, done: boolean, note: string, value: number | null = null, target?: number | null): LogRow {
+  return { experiment_id: experimentId, day, done, note: blankToNull(note), value, ...(target === undefined ? {} : { target }) }
+}
+
+/**
+ * The day an experiment was created, for the 3-a-week limit. One started offline reaches the server
+ * later, maybe the next week, but its day 1 is never before the day it was created, so the earlier wins.
+ */
+function createdDay(row: LoadedExperiment, timeZone: string): DateKey {
+  const day = localDateKey(new Date(row.created_at!), timeZone)
+  return row.start_date < day ? row.start_date : day
 }
 
 export function decisionToRow(experimentId: string, outcome: 'keep' | 'drop', answers: DecideAnswers, day: DateKey): DecisionRow {
@@ -122,7 +139,7 @@ export function experimentFromRow(row: LoadedExperiment, timeZone = 'UTC'): Stor
   const logs: StoredExperiment['logs'] = {}
   for (const l of row.logs ?? []) {
     const late = !!l.logged_at && localDateKey(new Date(l.logged_at), timeZone) > l.day
-    logs[l.day] = { done: l.done, note: l.note ?? '', ...(late ? { late: true } : {}), ...(l.value === null || l.value === undefined ? {} : { value: Number(l.value) }) }
+    logs[l.day] = { done: l.done, note: l.note ?? '', ...(late ? { late: true } : {}), ...(l.value === null || l.value === undefined ? {} : { value: Number(l.value) }), ...(l.target === null || l.target === undefined ? {} : { target: Number(l.target) }) }
   }
   const d = Array.isArray(row.decisions) ? (row.decisions[0] ?? null) : row.decisions
   let decision: StoredExperiment['decision'] = null
@@ -142,11 +159,13 @@ export function experimentFromRow(row: LoadedExperiment, timeZone = 'UTC'): Stor
     scheduleDays: [...row.schedule_days],
     ...(row.past_schedules?.length ? { pastSchedules: row.past_schedules } : {}),
     startDate: row.start_date,
-    ...(row.created_at ? { createdOn: localDateKey(new Date(row.created_at), timeZone) } : {}),
+    ...(row.created_at ? { createdOn: createdDay(row, timeZone) } : {}),
     where: row.where_note ?? '',
     why: row.why_note ?? '',
     tracking: row.tracking,
     ...(row.measure ? { measure: row.measure } : {}),
+    ...(row.ramp ? { ramp: row.ramp } : {}),
+    ...(row.time_of_day ? { timeOfDay: row.time_of_day } : {}),
     ...(row.tracking === 'picture'
       ? { photoTarget: row.photo_target ?? 1, photos: (row.photos ?? []).map((p) => photoFromRow(p)).sort(byTaken) }
       : {}),

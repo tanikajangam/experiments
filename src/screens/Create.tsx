@@ -1,9 +1,10 @@
 // New experiment form.
 import { useState, type CSSProperties } from 'react'
-import { weeklyStarts, type DateKey, type Weekday } from '../lib/consistency.ts'
+import { TIMES, validRamp, weeklyStarts, type DateKey, type RampForm, type TimeOfDay, type Weekday } from '../lib/consistency.ts'
 import { sameDays, store, useStore } from '../store.ts'
 import { BackIcon, C, chip, haptic, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
+import { NumberInput } from './NumberInput.tsx'
 
 const TYPES: [string, Weekday[]][] = [
   ['Every day', [0, 1, 2, 3, 4, 5, 6]],
@@ -27,6 +28,7 @@ export const field: CSSProperties = {
   color: C.ink,
   width: '100%',
 }
+export const textArea: CSSProperties = { ...field, minHeight: undefined, padding: '12px 14px', lineHeight: 1.4, resize: 'none', display: 'block' }
 const stepper = (enabled: boolean): CSSProperties => ({
   width: 44,
   height: 44,
@@ -102,15 +104,69 @@ export function MeasureField({ value, onChange }: { value: string; onChange: (v:
   )
 }
 
+/** When in the day: Home groups Today by it. */
+export function TimePicker({ time, onChange }: { time: TimeOfDay | null; onChange: (t: TimeOfDay | null) => void }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
+      {TIMES.map((t) => (
+        <button key={t.name} type="button" aria-pressed={time === t.id} onClick={() => onChange(t.id)} style={pill(time === t.id)}>
+          {t.name}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** The habit's exact system (saved in where_note: it was "Where?" until Dec 25, and old answers stay). */
+export function SystemField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <label htmlFor={id} style={label}>
+        What’s your system?
+      </label>
+      <textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} rows={2} placeholder="After breakfast, at my desk, before I open my email" style={textArea} />
+    </div>
+  )
+}
+
+/** An Ombre's numbers while they are being typed. */
+export type RampDraft = { [K in keyof RampForm]: number | null }
+export const NEW_RAMP: RampDraft = { start: 1, step: 1, every: 7, max: null }
+
+const RAMP_FIELDS: { key: keyof RampDraft; name: string; placeholder?: string }[] = [
+  { key: 'start', name: 'Start at' },
+  { key: 'step', name: 'Go up by' },
+  { key: 'every', name: 'After days at target' },
+  { key: 'max', name: 'Stop at', placeholder: 'No limit' },
+]
+
+/** Ombre: where the target starts, how much it goes up, how often, and where it stops. */
+export function RampFields({ ramp, onChange }: { ramp: RampDraft; onChange: (r: RampDraft) => void }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+      {RAMP_FIELDS.map((f) => (
+        <div key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <label htmlFor={`ramp-${f.key}`} style={label}>
+            {f.name}
+          </label>
+          <NumberInput id={`ramp-${f.key}`} value={ramp[f.key]} onChange={(v) => onChange({ ...ramp, [f.key]: v })} placeholder={f.placeholder} style={field} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: () => void; onCreated: (id: string) => void }) {
-  const { experiments, firstRun } = useStore()
+  const { experiments, firstRun, newColumns } = useStore()
   const [title, setTitle] = useState('')
   const [days, setDays] = useState<Weekday[]>([0, 1, 2, 3, 4, 5, 6])
   const [where, setWhere] = useState('')
   const [why, setWhy] = useState('')
-  const [tracking, setTracking] = useState<'check' | 'picture' | 'metric'>('check')
+  const [tracking, setTracking] = useState<'check' | 'picture' | 'metric' | 'ombre'>('check')
   const [photoTarget, setPhotoTarget] = useState(1)
   const [measure, setMeasure] = useState('')
+  const [ramp, setRamp] = useState(NEW_RAMP)
+  const [time, setTime] = useState<TimeOfDay | null>(null)
 
   // Voice fills only what was said; everything stays editable before Start experiment.
   const voice = useVoice('create', (f) => {
@@ -122,12 +178,15 @@ export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: (
   const status = voiceStatus(voice.state)
 
   const limit = weeklyStarts(experiments, today)
-  const valid = title.trim().length > 0 && days.length > 0 && (tracking !== 'metric' || measure.trim().length > 0) && !limit.limitReached
+  const valid = title.trim().length > 0 && days.length > 0 && ((tracking !== 'metric' && tracking !== 'ombre') || measure.trim().length > 0) && (tracking !== 'ombre' || validRamp(ramp)) && !limit.limitReached
 
   // Pressed while the mic is on: stop, let the form fill in, then start (the user's request, Dec 11).
   const start = useAfterVoice(voice, () => {
     if (!valid) return
-    const id = store.createExperiment({ title, days, where, why, tracking, photoTarget, measure }, today)
+    const id = store.createExperiment(
+      { title, days, where, why, tracking: tracking === 'ombre' ? 'metric' : tracking, photoTarget, measure, timeOfDay: time, ...(tracking === 'ombre' && validRamp(ramp) ? { ramp } : {}) },
+      today,
+    )
     if (!id) return
     haptic('tap')
     onCreated(id)
@@ -170,14 +229,10 @@ export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <span style={label}>When?</span>
           <DayPicker days={days} onChange={setDays} />
+          {newColumns && <TimePicker time={time} onChange={setTime} />}
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <label htmlFor="exp-where" style={label}>
-            Where?
-          </label>
-          <input id="exp-where" type="text" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="At work, home, or with my bf" style={field} />
-        </div>
+        <SystemField id="exp-where" value={where} onChange={setWhere} />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <label htmlFor="exp-why" style={label}>
@@ -189,13 +244,13 @@ export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: (
             onChange={(e) => setWhy(e.target.value)}
             rows={2}
             placeholder="What you hope changes by the end"
-            style={{ ...field, minHeight: undefined, padding: '12px 14px', lineHeight: 1.4, resize: 'none', display: 'block' }}
+            style={textArea}
           />
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <span style={label}>How are you tracking it?</span>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${newColumns ? 4 : 3}, minmax(0, 1fr))`, gap: 8 }}>
             <button aria-pressed={tracking === 'check'} onClick={() => setTracking('check')} style={pill(tracking === 'check')}>
               Check-in
             </button>
@@ -205,10 +260,16 @@ export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: (
             <button aria-pressed={tracking === 'metric'} onClick={() => setTracking('metric')} style={pill(tracking === 'metric')}>
               Metric
             </button>
+            {newColumns && (
+              <button aria-pressed={tracking === 'ombre'} onClick={() => setTracking('ombre')} style={pill(tracking === 'ombre')}>
+                Ombre
+              </button>
+            )}
           </div>
-          {tracking === 'metric' && (
-            <div style={{ marginTop: 14 }}>
+          {(tracking === 'metric' || tracking === 'ombre') && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 14 }}>
               <MeasureField value={measure} onChange={setMeasure} />
+              {tracking === 'ombre' && <RampFields ramp={ramp} onChange={setRamp} />}
             </div>
           )}
           {tracking === 'picture' && (

@@ -38,6 +38,7 @@ export interface CreateFields {
   title: string | null
   /** Days of the week, 0 = Sunday. */
   schedule_days: number[] | null
+  /** Their system: when, where and how they'll do it ("Where?" until Dec 25). */
   where: string | null
   why: string | null
 }
@@ -74,7 +75,7 @@ Transcript: """${transcript}"""`
 Return only JSON with these keys. Use null when they did not say.
   title: a short name for the habit in their words, like "Eat 3 meals a day", or null
   schedule_days: the days of the week it is due, as numbers, 0 = Sunday to 6 = Saturday. "Every day" is [0,1,2,3,4,5,6], "weekdays" is [1,2,3,4,5], "weekends" is [0,6]. Or null
-  where: where or with whom, in their words, or null
+  where: the exact system they will follow: when, where, with whom and how, in their words, or null
   why: what they hope changes by the end, one sentence in their own words, or null
 Transcript: """${transcript}"""`
   }
@@ -141,7 +142,7 @@ export function sanitize<F extends VoiceForm>(form: F, raw: unknown): FieldsFor[
     const fields: CreateFields = {
       title: text(r.title, 80),
       schedule_days: days.length ? days : null,
-      where: text(r.where, 200),
+      where: text(r.where, 300),
       why: text(r.why, 300),
     }
     return fields as FieldsFor[F]

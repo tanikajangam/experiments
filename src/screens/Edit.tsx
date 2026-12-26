@@ -1,10 +1,10 @@
 // Edit a running experiment (not in the prototype, see CLAUDE.md): loosen or reword the rule when it
 // isn't working, change the days, turn a check-in into a Metric, start over, or remove it. Styled like New Experiment.
 import { useState } from 'react'
-import type { Analysis } from '../lib/consistency.ts'
-import { sameDays, type ExperimentEdit } from '../store.ts'
+import { validRamp, type Analysis, type TimeOfDay } from '../lib/consistency.ts'
+import { sameDays, useStore, type ExperimentEdit } from '../store.ts'
 import { BackIcon, C, primaryButton, roundIconButton, screenRoot, stickyBar, TOP } from '../ui.tsx'
-import { DayPicker, MeasureField, field, label, pill } from './Create.tsx'
+import { DayPicker, MeasureField, NEW_RAMP, RampFields, SystemField, TimePicker, field, label, pill, textArea, type RampDraft } from './Create.tsx'
 
 interface Props {
   a: Analysis
@@ -20,14 +20,33 @@ export function Edit({ a, onBack, onSave, onRemove }: Props) {
   const [where, setWhere] = useState(ex.where ?? '')
   const [why, setWhy] = useState(ex.why ?? '')
   const [measure, setMeasure] = useState(ex.measure ?? '')
-  const [metric, setMetric] = useState(a.metric)
+  const { newColumns } = useStore()
+  const [tracking, setTracking] = useState<'check' | 'metric' | 'ombre'>(ex.ramp ? 'ombre' : a.metric ? 'metric' : 'check')
+  const metric = tracking !== 'check'
+  const [time, setTime] = useState<TimeOfDay | null>(ex.timeOfDay ?? null)
   const [startOver, setStartOver] = useState(false)
+  // An Ombre opens on its target now, or its first one when starting over, until a number is typed.
+  const saved: RampDraft = ex.ramp ? { ...ex.ramp, start: startOver ? ex.ramp.start : (a.ramp?.target ?? ex.ramp.start) } : NEW_RAMP
+  const [typedRamp, setTypedRamp] = useState<RampDraft | null>(null)
+  const { start, step, every, max } = typedRamp ?? saved
+  const ramp = { start, step, every, max }
   const [confirming, setConfirming] = useState(false)
 
   const daysChanged = !sameDays(days, ex.scheduleDays)
   const measureChanged = metric && (!a.metric || measure.trim() !== ex.measure)
-  const changed = measureChanged || title.trim() !== ex.title || daysChanged || where.trim() !== (ex.where ?? '') || why.trim() !== (ex.why ?? '')
-  const valid = title.trim().length > 0 && days.length > 0 && (!metric || measure.trim().length > 0) && (changed || startOver)
+  const rampChanged = (tracking === 'ombre') !== !!ex.ramp || (tracking === 'ombre' && typedRamp !== null)
+  const changed = measureChanged || rampChanged || time !== (ex.timeOfDay ?? null) || title.trim() !== ex.title || daysChanged || where.trim() !== (ex.where ?? '') || why.trim() !== (ex.why ?? '')
+  const valid = title.trim().length > 0 && days.length > 0 && (!metric || measure.trim().length > 0) && (tracking !== 'ombre' || validRamp(ramp)) && (changed || startOver)
+
+  // A Metric never goes back to a check-in, and a picture habit stays one.
+  const kinds: ['check' | 'metric' | 'ombre', string][] = a.picture
+    ? []
+    : [...(a.metric ? [] : [['check', 'Check-in'] as ['check', string]]), ['metric', 'Metric'], ...(newColumns ? [['ombre', 'Ombre'] as ['ombre', string]] : [])]
+  const save = () => {
+    if (!valid) return
+    const target = tracking === 'ombre' ? (validRamp(ramp) ? { ramp } : {}) : ex.ramp ? { ramp: null } : {}
+    onSave({ title, days, where, why, startOver, timeOfDay: time, ...(metric ? { measure, ...target } : {}) })
+  }
 
   return (
     <div style={screenRoot}>
@@ -52,14 +71,10 @@ export function Edit({ a, onBack, onSave, onRemove }: Props) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <span style={label}>When?</span>
           <DayPicker days={days} onChange={setDays} />
+          {newColumns && <TimePicker time={time} onChange={setTime} />}
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <label htmlFor="edit-where" style={label}>
-            Where?
-          </label>
-          <input id="edit-where" type="text" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="At work, home, or with my bf" style={field} />
-        </div>
+        <SystemField id="edit-where" value={where} onChange={setWhere} />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <label htmlFor="edit-why" style={label}>
@@ -71,24 +86,24 @@ export function Edit({ a, onBack, onSave, onRemove }: Props) {
             onChange={(e) => setWhy(e.target.value)}
             rows={2}
             placeholder="What you hope changes by the end"
-            style={{ ...field, minHeight: undefined, padding: '12px 14px', lineHeight: 1.4, resize: 'none', display: 'block' }}
+            style={textArea}
           />
         </div>
 
-        {!a.picture && !a.metric && (
+        {kinds.length > 1 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <span style={label}>How are you tracking it?</span>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-              <button type="button" aria-pressed={!metric} onClick={() => setMetric(false)} style={{ ...pill(!metric), minHeight: 44 }}>
-                Check-in
-              </button>
-              <button type="button" aria-pressed={metric} onClick={() => setMetric(true)} style={{ ...pill(metric), minHeight: 44 }}>
-                Metric
-              </button>
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${kinds.length}, minmax(0, 1fr))`, gap: 8 }}>
+              {kinds.map(([id, name]) => (
+                <button key={id} type="button" aria-pressed={tracking === id} onClick={() => setTracking(id)} style={{ ...pill(tracking === id), minHeight: 44 }}>
+                  {name}
+                </button>
+              ))}
             </div>
           </div>
         )}
         {metric && <MeasureField value={measure} onChange={setMeasure} />}
+        {tracking === 'ombre' && <RampFields ramp={ramp} onChange={setTypedRamp} />}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <span style={label}>Your progress</span>
@@ -139,7 +154,7 @@ export function Edit({ a, onBack, onSave, onRemove }: Props) {
 
       <div style={stickyBar}>
         <button
-          onClick={() => valid && onSave({ title, days, where, why, startOver, ...(metric ? { measure } : {}) })}
+          onClick={save}
           disabled={!valid}
           style={{ ...primaryButton, background: valid ? C.green : C.disabledBg, color: valid ? '#FFFFFF' : C.disabledFg }}
         >

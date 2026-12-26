@@ -1,7 +1,7 @@
 // Metric habits on the Analysis screen: the number over time, and the day-by-day list with the number
 // beside each note. The numbers come from measureStats().
 import { useState, type CSSProperties } from 'react'
-import { formatDay, formatDayShort, type DateKey, type MeasureDay, type MeasureStats, type Note } from '../lib/consistency.ts'
+import { formatDay, formatDayShort, numberText, type DateKey, type Analysis, type MeasureDay, type MeasureStats, type Note } from '../lib/consistency.ts'
 import { C, ease, serif } from '../ui.tsx'
 
 /** Days done before there was a number to give, and the outline around a number. */
@@ -20,25 +20,37 @@ function dayTitle(d: MeasureDay): string {
   return `${formatDayShort(d.day)}: ${d.kind === 'number' ? d.value : d.kind === 'missed' ? 'missed' : 'not recorded'}`
 }
 
-export function MeasureCard({ measure, stats }: { measure: string; stats: MeasureStats }) {
+export function MeasureCard({ measure, stats, ramp }: { measure: string; stats: MeasureStats; ramp: Analysis['ramp'] }) {
   const past = stats.days.filter((d) => d.kind !== 'today')
   const end: CSSProperties = { fontSize: 10, color: C.ink2 }
   const missed = past.some((d) => d.kind === 'missed')
   return (
     <section aria-label={measure} style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: 16, background: C.card, borderRadius: 16 }}>
       <span style={{ fontSize: 14, fontWeight: 500, overflowWrap: 'anywhere' }}>{measure}</span>
-      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
-        <span style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-          <span style={{ fontSize: 64, fontWeight: 500, lineHeight: 0.85, letterSpacing: -1, color: C.ink, ...serif }}>{stats.average}</span>
-          {stats.lastLine && <span style={{ fontSize: 13, color: C.ink2 }}>a day</span>}
-        </span>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2, textAlign: 'right' }}>
-          <span style={{ fontSize: 14, fontWeight: 500 }}>{stats.lastLine}</span>
-          {stats.firstLine && <span style={{ fontSize: 12, color: C.ink2, lineHeight: 1.35 }}>{stats.firstLine}</span>}
+      {ramp && (
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
+          <span style={{ fontSize: 20, fontWeight: 500, color: C.greenText }}>Target {ramp.target}</span>
+          {ramp.next !== null && (
+            <span style={{ fontSize: 12, color: C.ink2 }}>
+              {ramp.next} after {ramp.left} more {ramp.left === 1 ? 'day' : 'days'} at target
+            </span>
+          )}
         </div>
-      </div>
+      )}
+      {stats.lastLine && (
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
+          <span style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+            <span style={{ fontSize: 64, fontWeight: 500, lineHeight: 0.85, letterSpacing: -1, color: C.ink, ...serif }}>{stats.average}</span>
+            <span style={{ fontSize: 13, color: C.ink2 }}>a day</span>
+          </span>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2, textAlign: 'right' }}>
+            <span style={{ fontSize: 14, fontWeight: 500 }}>{stats.lastLine}</span>
+            {stats.firstLine && <span style={{ fontSize: 12, color: C.ink2, lineHeight: 1.35 }}>{stats.firstLine}</span>}
+          </div>
+        </div>
+      )}
 
-      {past.length > 0 && (
+      {stats.lastLine && past.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: past.length > 30 ? 2 : 3, height: 96, borderBottom: `1.5px solid ${C.rule}` }}>
             {past.map((d, i) => {
@@ -67,7 +79,7 @@ export function MeasureCard({ measure, stats }: { measure: string; stats: Measur
         </div>
       )}
 
-      {(missed || stats.hasBlank) && (
+      {stats.lastLine && (missed || stats.hasBlank) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 14px', fontSize: 11, color: C.ink2 }}>
           {missed && <Legend color={C.miss} text="Missed" />}
           {stats.hasBlank && <Legend color={EDGE} text="Not recorded" />}
@@ -79,7 +91,11 @@ export function MeasureCard({ measure, stats }: { measure: string; stats: Measur
 
 const ROWS = 3
 
-/** The days with a note, the number beside it. Three at first, then all of them. */
+export function NumberBadge({ value, target }: { value: number; target?: number | null }) {
+  return <span style={{ flexShrink: 0, padding: '2px 10px', borderRadius: 999, border: `1.5px solid ${EDGE}`, fontSize: 13, fontWeight: 500 }}>{numberText(value, target)}</span>
+}
+
+/** The days with a number or a note. Three at first, then all of them. */
 export function DayByDay({ notes, today }: { notes: Note[]; today: DateKey }) {
   const [all, setAll] = useState(false)
   if (notes.length === 0) return null
@@ -96,11 +112,9 @@ export function DayByDay({ notes, today }: { notes: Note[]; today: DateKey }) {
               {n.day === today ? ' · today' : ''} · <span style={{ color: n.result === 'done' ? C.ink2 : C.red }}>{n.result}</span>
               {n.late ? ' · logged next day' : ''}
             </span>
-            {typeof n.value === 'number' && (
-              <span style={{ padding: '2px 10px', borderRadius: 999, border: `1.5px solid ${EDGE}`, fontSize: 11, fontWeight: 500 }}>{n.value}</span>
-            )}
+            {typeof n.value === 'number' && <NumberBadge value={n.value} target={n.target} />}
           </div>
-          <span style={{ fontSize: 13, lineHeight: 1.4 }}>{n.text}</span>
+          {n.text && <span style={{ fontSize: 13, lineHeight: 1.4 }}>{n.text}</span>}
         </div>
       ))}
       {hidden > 0 && (
