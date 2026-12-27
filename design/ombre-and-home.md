@@ -25,7 +25,6 @@ It is stored as a Metric with a `ramp`, not as a fourth tracking kind, so a copy
 
 ## Home
 
-- **Today** is grouped by Morning, Afternoon (from 12), Evening (from 5 pm) and Any time. A group is open when its time has come and something is left to log. A tap opens or closes it for the rest of the day.
-- A group stays open right after its last log, so the new standing on that row is seen.
-- **The tiers** repeat what Today shows, so they are closed to a heading and a count. A tap opens one, and the phone remembers it.
+- **Today** is grouped by Morning, Afternoon, Evening and Any time. Each heading sits on the page's background, over its own card.
+- **No dropdowns** (the user's choice, Dec 26): groups and tiers are always open. The first version closed them.
 - With no times set, Today looks as it did.

@@ -1,8 +1,8 @@
 // Home: Ready to decide, Today, the four tiers, Decided, and the New Experiment bar with the bell.
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { TIERS, addDays, analyze, canLogYesterday, formatDay, formatDayLong, groupByTime, partOfDay, type Analysis, type DateKey, type Segment } from '../lib/consistency.ts'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { TIERS, addDays, analyze, canLogYesterday, formatDay, formatDayLong, groupByTime, type Analysis, type DateKey, type Segment } from '../lib/consistency.ts'
 import { format12, toMinutes } from '../lib/dial.ts'
-import { store, useStore } from '../store.ts'
+import { useStore } from '../store.ts'
 import { BellIcon, C, CameraIcon, CheckIcon, CrossIcon, PlusIcon, ease, eyebrow, haptic, screenRoot, sectionHeading, serif, TOP_HEADING } from '../ui.tsx'
 import { askForReminders } from '../lib/push.ts'
 import { BellDial, type DialPhase } from './BellDial.tsx'
@@ -60,6 +60,7 @@ const roundButton = (yes: boolean): CSSProperties => ({
 const headerRow: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }
 const headerNote: CSSProperties = { fontSize: 11, color: C.ink2, textAlign: 'right' }
 const emptyLine: CSSProperties = { margin: 0, fontSize: 16, fontStyle: 'italic', color: C.ink2, padding: '2px 0', ...serif }
+const todayCard: CSSProperties = { display: 'flex', flexDirection: 'column', background: C.card, borderRadius: 16, overflow: 'hidden' }
 const section: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 10 }
 
 export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit, onDecide, onCreate, onYesterday }: Props) {
@@ -89,12 +90,7 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit
   const loggedCount = todayList.filter((a) => a.loggedToday).length
   const todayNote =
     todayList.length === 0 ? 'Nothing scheduled today.' : loggedCount === todayList.length ? 'All logged. Go live your life.' : ''
-  const groups = groupByTime(todayList, usePartOfDay())
-  const [sections, setSections] = useState(() => store.sections(today))
-  const toggleSection = (id: string, open: boolean) => {
-    store.setSection(id, open, today)
-    setSections((s) => ({ ...s, [id]: open }))
-  }
+  const groups = groupByTime(todayList)
   const row = (a: Analysis, first: boolean) => (
     <TodayRow key={a.ex.id} a={a} first={first} delta={flash && flash.id === a.ex.id ? flash.text : a.standingText} onOpen={onOpen} onYes={onYes} onNo={onNo} onEdit={onEdit} />
   )
@@ -184,107 +180,96 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit
             <span style={headerNote}>{todayList.length ? `${loggedCount}/${todayList.length} logged` : ''}</span>
           </div>
           {todayNote && <p style={emptyLine}>{todayNote}</p>}
-          {todayList.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', background: C.card, borderRadius: 16, overflow: 'hidden' }}>
-              {groups
-                ? groups.map((g, i) => {
-                    const id = `today:${g.id ?? 'any'}`
-                    // The group just logged stays open, so the new standing on its row is seen.
-                    const open = sections[id] ?? (g.open || g.items.some((a) => a.ex.id === flash?.id))
-                    return (
-                      <div key={id} role="group" aria-label={g.name} style={{ borderTop: i === 0 ? 0 : `1px solid ${C.ground}` }}>
-                        <SectionToggle open={open} onToggle={() => toggleSection(id, !open)} note={`${g.logged}/${g.items.length}`} padding="0 14px">
-                          <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: C.headA }}>{g.name}</h3>
-                        </SectionToggle>
-                        {open && g.items.map((a) => row(a, false))}
-                      </div>
-                    )
-                  })
-                : todayList.map((a, i) => row(a, i === 0))}
-            </div>
-          )}
+          {/* Time-of-day headings sit on the page's background, each over its own card, always open (Dec 26). */}
+          {groups
+            ? groups.map((g) => (
+                <div key={g.name} role="group" aria-label={g.name} style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4 }}>
+                  <div style={headerRow}>
+                    <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: C.headA }}>{g.name}</h3>
+                    <span style={headerNote}>{`${g.logged}/${g.items.length}`}</span>
+                  </div>
+                  <div style={todayCard}>{g.items.map((a, i) => row(a, i === 0))}</div>
+                </div>
+              ))
+            : todayList.length > 0 && <div style={todayCard}>{todayList.map((a, i) => row(a, i === 0))}</div>}
         </section>
 
-        {/* Closed to a heading and a count until tapped (Dec 25): Today is the list to act on. */}
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          {TIERS.map((t, k) => {
-            const items = analyzed.filter((a) => a.tier === t.id && !a.complete)
-            const id = `tier:${t.id}`
-            const open = sections[id] ?? false
-            return (
-              <section key={t.id} style={{ display: 'flex', flexDirection: 'column', paddingBottom: open ? 14 : 0 }}>
-                <SectionToggle open={open} onToggle={() => toggleSection(id, !open)} note={open ? t.rule : String(items.length)}>
-                  <h2 style={sectionHeading}>{t.name}</h2>
-                </SectionToggle>
-                {!open ? null : items.length === 0 ? (
-                  <p style={emptyLine}>{EMPTY_LINES[t.id]}</p>
-                ) : (
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      background: C.card,
-                      borderRadius: 16,
-                      overflow: 'hidden',
-                      animation: `riseIn 420ms ${ease} ${120 + 70 * k}ms both`,
-                    }}
-                  >
-                    {items.map((a, i) => (
-                      <button
-                        key={a.ex.id}
-                        onClick={() => onOpen(a.ex.id)}
-                        aria-label={`${a.title}, ${a.standingText}, ${a.dayLine}`}
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 8,
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          padding: '12px 14px',
-                          border: 0,
-                          borderTop: i ? `1px solid ${C.ground}` : 0,
-                          background: 'transparent',
-                          textAlign: 'left',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
-                          <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
-                            {a.title}
-                          </span>
-                          <span style={{ fontSize: 12, color: C.ink2, whiteSpace: 'nowrap' }}>{a.dayLine}</span>
+        {TIERS.map((t, k) => {
+          const items = analyzed.filter((a) => a.tier === t.id && !a.complete)
+          return (
+            <section key={t.id} style={section}>
+              <div style={headerRow}>
+                <h2 style={sectionHeading}>{t.name}</h2>
+                <span style={headerNote}>{t.rule}</span>
+              </div>
+              {items.length === 0 ? (
+                <p style={emptyLine}>{EMPTY_LINES[t.id]}</p>
+              ) : (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    background: C.card,
+                    borderRadius: 16,
+                    overflow: 'hidden',
+                    animation: `riseIn 420ms ${ease} ${120 + 70 * k}ms both`,
+                  }}
+                >
+                  {items.map((a, i) => (
+                    <button
+                      key={a.ex.id}
+                      onClick={() => onOpen(a.ex.id)}
+                      aria-label={`${a.title}, ${a.standingText}, ${a.dayLine}`}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        padding: '12px 14px',
+                        border: 0,
+                        borderTop: i ? `1px solid ${C.ground}` : 0,
+                        background: 'transparent',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
+                        <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+                          {a.title}
                         </span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span style={{ display: 'flex', gap: 3, flex: 1 }}>
-                            {a.segments.map((seg, j) => (
-                              <span
-                                key={j}
-                                style={{
-                                  flex: 1,
-                                  height: 12,
-                                  borderRadius: 3,
-                                  boxSizing: 'border-box',
-                                  ...segmentColours(seg),
-                                  borderWidth: 1.5,
-                                  borderStyle: 'solid',
-                                  transformOrigin: '50% 100%',
-                                  animation: `growY 360ms ${ease} ${180 + 45 * j}ms both`,
-                                }}
-                              />
-                            ))}
-                          </span>
-                          <span style={{ fontSize: 16, fontWeight: 500, color: C.greenText, minWidth: 40, textAlign: 'right', ...serif }}>
-                            {a.pctLabel}
-                          </span>
+                        <span style={{ fontSize: 12, color: C.ink2, whiteSpace: 'nowrap' }}>{a.dayLine}</span>
+                      </span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span style={{ display: 'flex', gap: 3, flex: 1 }}>
+                          {a.segments.map((seg, j) => (
+                            <span
+                              key={j}
+                              style={{
+                                flex: 1,
+                                height: 12,
+                                borderRadius: 3,
+                                boxSizing: 'border-box',
+                                ...segmentColours(seg),
+                                borderWidth: 1.5,
+                                borderStyle: 'solid',
+                                transformOrigin: '50% 100%',
+                                animation: `growY 360ms ${ease} ${180 + 45 * j}ms both`,
+                              }}
+                            />
+                          ))}
                         </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )
-          })}
-        </div>
+                        <span style={{ fontSize: 16, fontWeight: 500, color: C.greenText, minWidth: 40, textAlign: 'right', ...serif }}>
+                          {a.pctLabel}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          )
+        })}
 
         {decided.length > 0 && (
           <section style={section}>
@@ -357,40 +342,6 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit
         {dial !== 'closed' && <BellDial phase={dial} reminder={reminder} onToggle={toggleDial} />}
       </div>
     </div>
-  )
-}
-
-/** The part of the day now, kept current while Home is open. */
-function usePartOfDay() {
-  const now = () => partOfDay(new Date().getHours())
-  const [part, setPart] = useState(now)
-  useEffect(() => {
-    const check = () => setPart(now())
-    const timer = window.setInterval(check, 30_000)
-    document.addEventListener('visibilitychange', check)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', check)
-    }
-  }, [])
-  return part
-}
-
-/** A heading that opens and closes what's under it, with a count or rule and an arrow on the right. */
-function SectionToggle({ open, onToggle, note, padding = 0, children }: { open: boolean; onToggle: () => void; note: string; padding?: string | number; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      onClick={onToggle}
-      style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44, boxSizing: 'border-box', padding, border: 0, background: 'transparent', color: C.ink2, textAlign: 'left', cursor: 'pointer' }}
-    >
-      <span style={{ flex: 1 }}>{children}</span>
-      <span style={{ fontSize: 12 }}>{note}</span>
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-        <path d={open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} />
-      </svg>
-    </button>
   )
 }
 

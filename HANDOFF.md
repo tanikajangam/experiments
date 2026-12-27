@@ -11,7 +11,7 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
 - Everything described here is live, except "Waiting on a branch" below.
-- Tests: 221 passing on the branch (`npm test`), 192 on `main`.
+- Tests: 220 passing on the branch (`npm test`), 192 on `main`.
 
 ## Waiting on a branch (Dec 25, not live)
 
@@ -20,7 +20,7 @@ Branch `overnight-2026-12-25`, built overnight for the owner to review. Reasons 
 - **Every logged number shows.** "Day by day" left out days with a number but no note, and "Before you started over" never showed numbers. Both fixed.
 - **Picture page prompt.** The camera on Home now opens the picture page first: photos left, the habit's system, and the question to answer in the note.
 - **Ombre:** a Metric with a rising target.
-- **Home is shorter:** Today grouped by time of day, and the four tiers closed until tapped.
+- **Home:** Today grouped by time of day, with headings on the page's background. No dropdowns (the user's choice, Dec 26), so the four tiers are always open.
 - **Decimals.** They did not work: the field dropped the point, so typing 2.5 logged 25. Check earlier numbers that look ten times too big.
 - **"Where?" is now "What's your system?"** Old answers are kept in the same column.
 - **The n/3 counter** was right, except for an experiment started offline at the end of one week and saved in the next, which counted in the wrong week. Fixed.

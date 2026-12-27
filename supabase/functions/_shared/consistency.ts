@@ -473,26 +473,19 @@ export const TIMES: { id: TimeOfDay | null; name: string }[] = [
   { id: null, name: 'Any time' },
 ]
 
-/** The part of the day an hour (0 to 23) is in: afternoon from 12, evening from 5 pm. */
-export const partOfDay = (hour: number): TimeOfDay => (hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening')
-
 export interface TimeGroup {
   id: TimeOfDay | null
   name: string
   items: Analysis[]
   logged: number
-  /** Open unless tapped: its time has come and something is left to log. */
-  open: boolean
 }
 
 /** Today's experiments by time of day, empty groups left out. Null when none has a time: one plain list. */
-export function groupByTime(list: Analysis[], now: TimeOfDay): TimeGroup[] | null {
+export function groupByTime(list: Analysis[]): TimeGroup[] | null {
   if (!list.some((a) => a.ex.timeOfDay)) return null
-  const order = TIMES.map((t) => t.id)
   return TIMES.map(({ id, name }) => {
     const items = list.filter((a) => (a.ex.timeOfDay ?? null) === id)
-    const logged = items.filter((a) => a.loggedToday).length
-    return { id, name, items, logged, open: logged < items.length && (id === null || order.indexOf(id) <= order.indexOf(now)) }
+    return { id, name, items, logged: items.filter((a) => a.loggedToday).length }
   }).filter((g) => g.items.length > 0)
 }
 

@@ -180,7 +180,6 @@ let retryAttempts = 0
 let reloadAfterFlush = false
 const RETRY_MS = 8000
 const PENDING_SIGN_IN = 'experiments.signin'
-const SECTIONS = 'experiments.sections'
 
 export interface PendingSignIn {
   email: string
@@ -547,24 +546,6 @@ export const store = {
   async transcribe<F extends VoiceForm>(form: F, audio: string, format: AudioFormat): Promise<VoiceResult<F>> {
     if (mode !== 'live' || !backend) return { ok: false, message: 'Voice works in the signed-in app, not on a ?screen= preview link.' }
     return backend.transcribe(form, audio, format)
-  },
-
-  /** Which Home sections were opened or closed by hand. Today's groups last for the day. */
-  sections(today: DateKey): Record<string, boolean> {
-    try {
-      const raw = JSON.parse(localStorage.getItem(SECTIONS) ?? '{}') as { day?: string; open?: Record<string, boolean> }
-      return Object.fromEntries(Object.entries(raw.open ?? {}).filter(([k]) => raw.day === today || !k.startsWith('today:')))
-    } catch {
-      return {}
-    }
-  },
-
-  setSection(id: string, open: boolean, today: DateKey) {
-    try {
-      localStorage.setItem(SECTIONS, JSON.stringify({ day: today, open: { ...store.sections(today), [id]: open } }))
-    } catch {
-      // Not critical.
-    }
   },
 
   async sendCode(email: string) {

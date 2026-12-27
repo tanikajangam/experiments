@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
-import { addDays, analyze, earlierLogs, groupByTime, measureStats, parseNumber, partOfDay, rampAt, rampNow, targetOn, validRamp, weeklyStarts, type DayLog, type Ramp } from './lib/consistency.ts'
+import { addDays, analyze, earlierLogs, groupByTime, measureStats, parseNumber, rampAt, rampNow, targetOn, validRamp, weeklyStarts, type DayLog, type Ramp } from './lib/consistency.ts'
 import { experimentFromRow } from './lib/rows.ts'
 import { store, type ExperimentEdit, type StoredExperiment } from './store.ts'
 import { fakeBackend, fakeCache, settle } from './test/fakes.ts'
@@ -157,33 +157,22 @@ describe('time of day', () => {
   const plain = (id: string, over: Partial<StoredExperiment> = {}): StoredExperiment => ({ id, title: id, scheduleDays: ALL, startDate: TODAY, tracking: 'check', logs: {}, ...over })
   const list = [plain('run', { timeOfDay: 'morning' }), plain('floss', { timeOfDay: 'evening' }), plain('water')]
 
-  it('afternoon starts at 12 and evening at 5 pm', () => {
-    expect([0, 11, 12, 16, 17, 23].map(partOfDay)).toEqual(['morning', 'morning', 'afternoon', 'afternoon', 'evening', 'evening'])
+  it('groups in order, with how many are logged; one plain list when nothing has a time', () => {
+    const groups = (exps: StoredExperiment[]) => groupByTime(exps.map((e) => analyze(e, TODAY)))?.map((g) => [g.name, g.logged, g.items.length])
+    expect(groups([list[2], { ...list[1], logs: { [TODAY]: { done: true } } }, list[0]])).toEqual([['Morning', 0, 1], ['Evening', 1, 1], ['Any time', 0, 1]])
+    expect(groups([list[2]])).toBeUndefined()
   })
 
-  it('open: what is left to log and whose time has come; one plain list when nothing has a time', () => {
-    const groups = (now: 'morning' | 'evening', exps = list) => groupByTime(exps.map((e) => analyze(e, TODAY)), now)?.map((g) => [g.name, g.open])
-    expect(groups('morning')).toEqual([['Morning', true], ['Evening', false], ['Any time', true]])
-    expect(groups('evening')).toEqual([['Morning', true], ['Evening', true], ['Any time', true]])
-    expect(groups('evening', [{ ...list[0], logs: { [TODAY]: { done: true } } }, list[1]])).toEqual([['Morning', false], ['Evening', true]])
-    expect(groups('morning', [list[2]])).toBeUndefined()
-  })
-
-  it('Home: a tap opens a later group, and it stays open after leaving Home', () => {
+  it('Home: every group shows its experiments at any hour, with nothing to open or close', () => {
     at(8)
     store.reset({ experiments: list })
-    const { unmount } = render(<App />)
-    expect(within(screen.getByRole('group', { name: 'Morning' })).getByText('run')).toBeInTheDocument()
-    expect(screen.queryByText('floss')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Evening 0/1' }))
-    expect(screen.getByText('floss')).toBeInTheDocument()
-    unmount()
     render(<App />)
-    expect(screen.getByText('floss')).toBeInTheDocument()
-    expect(store.sections('2026-11-11')).toEqual({}) // a new day starts fresh
+    expect(within(screen.getByRole('group', { name: 'Morning' })).getByText('run')).toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: 'Evening' })).getByText('floss')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^(Evening|New Habits)/ })).toBeNull()
   })
 
-  it('a group stays open right after its last log, to show the new standing', () => {
+  it('a row shows the new standing right after its log', () => {
     at(8)
     store.reset({ experiments: list })
     render(<App />)
