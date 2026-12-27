@@ -1,6 +1,6 @@
 # Handoff: where this project stands
 
-Last updated 2026-12-25. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
+Last updated 2026-12-26. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
 
 This repo is public. Nothing secret or personal belongs in this file or anywhere else in the repo.
 
@@ -10,12 +10,12 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
-- Everything described here is live, except "Waiting on a branch" below.
-- Tests: 220 passing on the branch (`npm test`), 192 on `main`.
+- Everything described here is live.
+- Tests: 222 passing (`npm test`).
 
-## Waiting on a branch (Dec 25, not live)
+## Live since Dec 26
 
-Branch `overnight-2026-12-25`, built overnight for the owner to review. Reasons are in `design/ombre-and-home.md`.
+Reasons are in `design/ombre-and-home.md`.
 
 - **Every logged number shows.** "Day by day" left out days with a number but no note, and "Before you started over" never showed numbers. Both fixed.
 - **Picture page prompt.** The camera on Home now opens the picture page first: photos left, the habit's system, and the question to answer in the note.
@@ -35,13 +35,9 @@ Branch `overnight-2026-12-25`, built overnight for the owner to review. Reasons 
 6. It starts as 1, up by 1, after 7 days at target, no limit. All four can be changed, decimals too.
 7. A check-in or Metric can become an Ombre in Edit, and an Ombre can go back to a plain Metric.
 
-**To go live, in this order:**
+Migration `0005` was applied on Dec 26 (three empty columns). Without it the app hides Ombre and time of day (`loadExperiments()` in `backend.ts`). The number 0004 is skipped on purpose, for other unfinished work.
 
-1. Run `supabase/migrations/0005_ombre_and_time_of_day.sql` in the Supabase SQL Editor. It only adds three empty columns. It is safe with the current app, and safe to run twice.
-2. Merge the branch into `main` (Cloudflare deploys it), then tap Update on every installed copy.
-3. Optional: redeploy `transcribe`, so voice listens for a system instead of a place. `remind` still needs its earlier redeploy; nothing here adds to that.
-
-The order isn't critical: without the migration the app hides Ombre and time of day, sends none of the new columns, and everything else works (`loadExperiments()` in `backend.ts`). The number 0004 is skipped on purpose, for other unfinished work.
+Optional, not done: redeploy `transcribe`, so voice listens for a system instead of a place. `remind` still needs its earlier redeploy.
 
 ## Live since Dec 15
 
@@ -99,7 +95,7 @@ Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 - Read-only query: `npx supabase db query --remote=<ref> --read-only "select ..."`. Writes need `--yes`.
 - Deploy a function: `npx supabase functions deploy <name> --project-ref <ref> --no-verify-jwt --use-api --yes`. Redeploy `remind` whenever `consistency.ts` or `reminder.ts` changes (after `npm run shared`).
 - Function logs: the Management API endpoint `GET /v1/projects/<ref>/analytics/endpoints/logs` (ClickHouse SQL, one `logs` table, `source = 'function_edge_logs'`, at most 24 hours per query, about a day of retention on this plan).
-- Migrations `0001` to `0003` in `supabase/migrations/` are applied (`0003` on Dec 15). `0005` is not. `src/migrations.test.ts` runs them all on an in-process Postgres. `supabase/remind-cron.sql` is a template with a placeholder secret; the live cron job has the real one.
+- Migrations `0001` to `0003` and `0005` in `supabase/migrations/` are applied (`0003` on Dec 15, `0005` on Dec 26). `src/migrations.test.ts` runs them all on an in-process Postgres. `supabase/remind-cron.sql` is a template with a placeholder secret; the live cron job has the real one.
 
 **Secrets live only in:** Supabase Edge Function secrets (OpenRouter key, VAPID private key, cron secret), Cloudflare Pages variables (public values only), and GitHub repo secrets for the weekly keep-awake workflow. Never put the Supabase secret key, the OpenRouter key or the VAPID private key in client code, `.env` files that ship, or Cloudflare.
 
