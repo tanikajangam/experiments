@@ -1,6 +1,6 @@
 # Handoff: where this project stands
 
-Last updated 2026-12-24. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
+Last updated 2026-12-26. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
 
 This repo is public. Nothing secret or personal belongs in this file or anywhere else in the repo.
 
@@ -11,7 +11,7 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
 - Everything described here is live.
-- Tests: 192 passing (`npm test`).
+- Tests: 194 passing (`npm test`).
 
 ## Live since Dec 15
 

@@ -3,8 +3,10 @@
 // yesterday: `a` and `today` are then as of yesterday.
 import { useState, type ReactNode } from 'react'
 import { WINDOW, formatDay, logMissing, logPreview, type Analysis, type DateKey } from '../lib/consistency.ts'
+import { round2 } from '../lib/number.ts'
 import { BackIcon, C, CheckIcon, CrossIcon, ease, eyebrow, haptic, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
+import { NumberInput } from './NumberInput.tsx'
 
 const PHASE_PROMPTS: Record<string, string> = {
   'Initiation phase': 'What made today easier or harder?',
@@ -247,7 +249,7 @@ function MeasureQuestion({ measure, value, onChange, last }: { measure: string; 
       type="button"
       onClick={() => {
         haptic('tick')
-        onChange(Math.min(MAX_VALUE, Math.max(0, (value ?? 0) + n)))
+        onChange(Math.min(MAX_VALUE, Math.max(0, round2((value ?? 0) + n))))
       }}
       aria-label={name}
       style={{ width: 52, height: 52, flexShrink: 0, borderRadius: 999, border: `1.5px solid ${C.rule}`, background: 'transparent', color: C.ink, fontSize: size, fontWeight: size < 20 ? 500 : 400, cursor: 'pointer' }}
@@ -269,17 +271,11 @@ function MeasureQuestion({ measure, value, onChange, last }: { measure: string; 
         {stepButton(-1, '−', 'One fewer', 22)}
         <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
           {/* Tap the number to type it: quicker than + for something like 45 minutes. */}
-          <input
+          <NumberInput
             id="log-value"
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            value={value === null ? '' : String(value)}
+            value={value}
+            onChange={onChange}
             placeholder="–"
-            onChange={(e) => {
-              const digits = e.target.value.replace(/\D/g, '').slice(0, 4)
-              onChange(digits ? Number(digits) : null)
-            }}
             style={{ width: '100%', boxSizing: 'border-box', border: 0, padding: 0, borderRadius: 8, background: 'transparent', textAlign: 'center', fontSize: 44, lineHeight: 1, fontWeight: 500, color: C.ink, ...serif }}
           />
         </span>
