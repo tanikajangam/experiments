@@ -1,12 +1,13 @@
 // Log today for a picture habit (design/picture-tracking.md): the photos are the log. A big camera
-// button, today's photos, the counter, then the note and mic. No Yes/No and no Submit: each photo saves
-// itself, and the note is saved on the way out. Not in the prototype; styled like the Log screen.
+// button, today's photos, the counter, then the note and mic. No Yes/No: each photo saves itself. Once
+// there's something typed to save, or today's photos are in, the big button becomes "Save note" and the
+// camera moves beside it. Going back saves the note too. Styled like the Log screen.
 import { useState } from 'react'
 import { formatDay, type Analysis, type DateKey } from '../lib/consistency.ts'
 import { PhotoStrip, photosFor, usePhotoPicker } from '../photos.tsx'
 import type { StoredPhoto } from '../store.ts'
 import { BackIcon, C, CameraIcon, UploadIcon, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
-import { VoiceButton, useVoice, voiceStatus } from '../voice.tsx'
+import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
 import { PHASE_PROMPTS } from './Log.tsx'
 
 interface Props {
@@ -17,11 +18,13 @@ interface Props {
   onPhotos: (files: File[], mode: 'camera' | 'library') => Promise<void>
   onOpenPhoto: (p: StoredPhoto) => void
   onBack: (note: string) => void
+  /** "Save note", once something is typed or today's photos are in: keeps the note and leaves. */
+  onSave: (note: string) => void
   /** Keep the typed note when leaving for the review sheet, the day view or the celebration. */
   onNote: (note: string) => void
 }
 
-export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack, onNote }: Props) {
+export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack, onSave, onNote }: Props) {
   const [note, setNote] = useState(initialNote)
   const [busy, setBusy] = useState(false)
   const todays = photosFor(a.ex.photos as StoredPhoto[] | undefined, today)
@@ -44,6 +47,12 @@ export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack,
     if (f.note) setNote((cur) => (cur.trim() ? `${cur.trim()} ${f.note}` : f.note!))
   })
   const status = voiceStatus(voice.state)
+  // Pressed while the mic is on: stop, let the note fill in, then save, like Log it.
+  const save = useAfterVoice(voice, () => onSave(note))
+  // Only when there's a day for the note to go on (saveNote() keeps notes for scheduled days alone).
+  // Taking a photo saves the note as well, so with photos still to go the camera is the big button again.
+  const typed = note.trim() !== initialNote.trim()
+  const showSave = (typed || a.loggedToday) && a.dueToday && !a.ex.decision
 
   return (
     <div style={screenRoot}>
@@ -147,17 +156,47 @@ export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack,
         </div>
       </div>
 
-      <div style={stickyBar}>
-        <button
-          type="button"
-          onClick={camera.open}
-          disabled={!canAdd}
-          style={{ ...primaryButton, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 10, opacity: busy ? 0.7 : 1 }}
-        >
-          <CameraIcon />
-          {busy ? 'Saving…' : 'Take a photo'}
-        </button>
-      </div>
+      {showSave ? (
+        <div style={{ ...stickyBar, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <button type="button" onClick={() => save.run()} disabled={busy || save.pending} style={{ ...primaryButton, flex: 1, width: 'auto', opacity: busy ? 0.7 : 1 }}>
+            {busy ? 'Saving…' : save.pending ? 'Saving what you said…' : 'Save note'}
+          </button>
+          <button
+            type="button"
+            onClick={camera.open}
+            disabled={!canAdd}
+            aria-label={a.photosToday ? 'Take another photo' : 'Take a photo'}
+            style={{
+              width: 56,
+              height: 56,
+              flexShrink: 0,
+              padding: 0,
+              borderRadius: 999,
+              border: `1.5px solid ${C.rule}`,
+              background: C.card,
+              color: C.ink,
+              cursor: canAdd ? 'pointer' : 'default',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <CameraIcon />
+          </button>
+        </div>
+      ) : (
+        <div style={stickyBar}>
+          <button
+            type="button"
+            onClick={camera.open}
+            disabled={!canAdd}
+            style={{ ...primaryButton, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 10, opacity: busy ? 0.7 : 1 }}
+          >
+            <CameraIcon />
+            {busy ? 'Saving…' : 'Take a photo'}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

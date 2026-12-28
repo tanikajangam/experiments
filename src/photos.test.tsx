@@ -162,6 +162,52 @@ describe('photos: the screens', () => {
     expect(screen.getByText(/1\/3 photos/)).toBeInTheDocument()
   })
 
+  it('the picture page: Save note takes over the big button once today’s photos are in, and saves', async () => {
+    photoProcessor.current = async () => fakeProcessed(`${TODAY}T08:00:00`, `h-${++n}`)
+    await store.addPhotos('meals-pic', [shot(), shot()], TODAY)
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Take a photo: Eat 3 meals a day' }))
+    expect(screen.queryByRole('button', { name: 'Save note' })).toBeNull() // 2 of 3: the camera is still the main thing
+    expect(screen.getByRole('button', { name: 'Take a photo' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('What made today easier or harder?'), { target: { value: 'Lunch at my desk.' } })
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('photo-input-camera'), { target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } })
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save note' })).toBeInTheDocument())
+    expect(screen.getByLabelText('What made today easier or harder?')).toHaveValue('Lunch at my desk.') // typing before the last photo isn't lost
+    expect(screen.getByRole('button', { name: 'Take another photo' })).toBeEnabled()
+    fireEvent.change(screen.getByLabelText('What made today easier or harder?'), { target: { value: 'Cooked all three.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    expect(ex().logs[TODAY]).toEqual({ done: true, note: 'Cooked all three.' })
+    expect(screen.queryByRole('button', { name: 'Save note' })).toBeNull() // back on Home
+  })
+
+  it('the picture page: typing brings up Save note before the photos are in, and the day stays open', async () => {
+    photoProcessor.current = async () => fakeProcessed(`${TODAY}T08:00:00`, `h-${++n}`)
+    render(<App />)
+    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Take a photo: Eat 3 meals a day' }))
+    const box = () => screen.getByLabelText('What made today easier or harder?')
+    open()
+    expect(screen.queryByRole('button', { name: 'Save note' })).toBeNull()
+    fireEvent.change(box(), { target: { value: 'Skipped the snack.' } })
+    expect(screen.getByRole('button', { name: 'Save note' })).toBeInTheDocument()
+    fireEvent.change(box(), { target: { value: '' } })
+    expect(screen.queryByRole('button', { name: 'Save note' })).toBeNull() // nothing to save
+    fireEvent.change(box(), { target: { value: 'Skipped the snack.' } })
+    // A photo saves the note on the way, so the camera is the big button again.
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('photo-input-camera'), { target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } })
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Take a photo' })).toBeInTheDocument())
+    expect(ex().logs[TODAY].note).toBe('Skipped the snack.')
+    fireEvent.change(box(), { target: { value: 'Skipped the snack, ate late.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    expect(ex().logs[TODAY].note).toBe('Skipped the snack, ate late.')
+    expect(analyze(ex(), TODAY)).toMatchObject({ photosToday: 1, loggedToday: false, dueNow: true }) // not a miss, not done
+    open() // still open on Home, with the note kept
+    expect(box()).toHaveValue('Skipped the snack, ate late.')
+  })
+
   it('New Experiment: Picture with 3 photos a day', () => {
     store.reset({ experiments: [] , firstRun: true })
     window.history.replaceState(null, '', '/?screen=create&firstRun=1')

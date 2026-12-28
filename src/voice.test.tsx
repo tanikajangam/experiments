@@ -8,6 +8,7 @@ import { seed } from './lib/seed.ts'
 import { Create } from './screens/Create.tsx'
 import { Decide } from './screens/Decide.tsx'
 import { Log } from './screens/Log.tsx'
+import { PhotoLog } from './screens/PhotoLog.tsx'
 import { store } from './store.ts'
 import { fakeBackend, fakeCache } from './test/fakes.ts'
 
@@ -157,6 +158,19 @@ describe('voice: the main button pressed while the mic is still on', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Didn’t catch anything.'))
     expect(onSubmit).not.toHaveBeenCalled()
     expect(await screen.findByRole('button', { name: 'Add a note to log' })).toBeDisabled()
+  })
+
+  it('Save note on the picture page: stops, puts the words in the note, then saves them', async () => {
+    const fake = await live()
+    fake.voice.log = { done: null, note: 'cooked all three' }
+    const photos = [{ id: 'p1', day: TODAY, addedOn: TODAY, takenAt: null, source: 'camera' as const, path: 'a', thumbPath: 'b', bytes: 1, sha256: 'c' }]
+    const a = analyze({ ...seed(TODAY).find((e) => e.id === 'retainer')!, tracking: 'picture', photoTarget: 1, photos, logs: {} }, TODAY)
+    const onSave = vi.fn()
+    render(<PhotoLog a={a} today={TODAY} initialNote="" onPhotos={async () => {}} onOpenPhoto={() => {}} onBack={() => {}} onSave={onSave} onNote={() => {}} />)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record a voice note' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save note' })))
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith('cooked all three'))
+    expect(onSave).toHaveBeenCalledTimes(1)
   })
 
   it('Start experiment: stops, fills the form from what was said, then starts it', async () => {

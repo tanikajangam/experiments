@@ -251,6 +251,11 @@ export default function App() {
                 store.saveNote(id, note, today)
                 go({ screen: nav.logReturn })
               }}
+              onSave={(note) => {
+                haptic('yes')
+                store.saveNote(id, note, today)
+                go({ screen: nav.logReturn })
+              }}
             />
           </div>
         )
