@@ -1,10 +1,10 @@
 // New experiment form.
 import { useState, type CSSProperties } from 'react'
-import { TIMES, validRamp, weeklyStarts, type DateKey, type RampForm, type TimeOfDay, type Weekday } from '../lib/consistency.ts'
+import { TIMES, validRamp, weeklyStarts, type DateKey, type TimeOfDay, type Weekday } from '../lib/consistency.ts'
 import { sameDays, store, useStore } from '../store.ts'
 import { BackIcon, C, chip, haptic, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
-import { NumberInput } from './NumberInput.tsx'
+import { NEW_RAMP, StairSetup } from './Stairs.tsx'
 
 const TYPES: [string, Weekday[]][] = [
   ['Every day', [0, 1, 2, 3, 4, 5, 6]],
@@ -129,33 +129,6 @@ export function SystemField({ id, value, onChange }: { id: string; value: string
   )
 }
 
-/** An Ombre's numbers while they are being typed. */
-export type RampDraft = { [K in keyof RampForm]: number | null }
-export const NEW_RAMP: RampDraft = { start: 1, step: 1, every: 7, max: null }
-
-const RAMP_FIELDS: { key: keyof RampDraft; name: string; placeholder?: string }[] = [
-  { key: 'start', name: 'Start at' },
-  { key: 'step', name: 'Go up by' },
-  { key: 'every', name: 'After days at target' },
-  { key: 'max', name: 'Stop at', placeholder: 'No limit' },
-]
-
-/** Ombre: where the target starts, how much it goes up, how often, and where it stops. */
-export function RampFields({ ramp, onChange }: { ramp: RampDraft; onChange: (r: RampDraft) => void }) {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-      {RAMP_FIELDS.map((f) => (
-        <div key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <label htmlFor={`ramp-${f.key}`} style={label}>
-            {f.name}
-          </label>
-          <NumberInput id={`ramp-${f.key}`} value={ramp[f.key]} onChange={(v) => onChange({ ...ramp, [f.key]: v })} placeholder={f.placeholder} style={field} />
-        </div>
-      ))}
-    </div>
-  )
-}
-
 export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: () => void; onCreated: (id: string) => void }) {
   const { experiments, firstRun, newColumns } = useStore()
   const [title, setTitle] = useState('')
@@ -178,7 +151,7 @@ export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: (
   const status = voiceStatus(voice.state)
 
   const limit = weeklyStarts(experiments, today)
-  const valid = title.trim().length > 0 && days.length > 0 && ((tracking !== 'metric' && tracking !== 'ombre') || measure.trim().length > 0) && (tracking !== 'ombre' || validRamp(ramp)) && !limit.limitReached
+  const valid = title.trim().length > 0 && days.length > 0 && ((tracking !== 'metric' && tracking !== 'ombre') || measure.trim().length > 0) && (tracking !== 'ombre' || (validRamp(ramp) && ramp.max !== null)) && !limit.limitReached
 
   // Pressed while the mic is on: stop, let the form fill in, then start (the user's request, Dec 11).
   const start = useAfterVoice(voice, () => {
@@ -269,7 +242,7 @@ export function Create({ today, onBack, onCreated }: { today: DateKey; onBack: (
           {(tracking === 'metric' || tracking === 'ombre') && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 14 }}>
               <MeasureField value={measure} onChange={setMeasure} />
-              {tracking === 'ombre' && <RampFields ramp={ramp} onChange={setRamp} />}
+              {tracking === 'ombre' && <StairSetup id="exp" ramp={ramp} onChange={setRamp} days={days} first={today} />}
             </div>
           )}
           {tracking === 'picture' && (

@@ -12,6 +12,10 @@ A target that starts easy and rises: 1 cold outreach, then 2, then 3.
 2. *Every N calendar days.* Simpler to say, but after a bad week the target is harder than the one just missed.
 3. *A streak of N days.* One miss throws away the progress, which is harsher than the rest of the app.
 
+**Going down (Dec 28)**
+
+For less of something: coffee, hours on the phone. It is a stop below the start, not a separate setting, so no database change was needed. A day reaches its target by staying at or under it. The four boxes became a staircase, because "After days at target" next to "Stop at" read as if the two were the same thing.
+
 **What below target means**
 
 1. *Still done (picked).* Same as a Metric: the score is the check-in, and a low number is never a reason to skip logging.

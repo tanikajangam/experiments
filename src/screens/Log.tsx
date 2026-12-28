@@ -3,6 +3,7 @@
 // yesterday: `a` and `today` are then as of yesterday.
 import { useState, type ReactNode } from 'react'
 import { MAX_VALUE, WINDOW, formatDay, logMissing, logPreview, round2, type Analysis, type DateKey } from '../lib/consistency.ts'
+import { tapSize } from '../lib/stairs.ts'
 import { BackIcon, C, CheckIcon, CrossIcon, ease, eyebrow, haptic, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
 import { NumberInput } from './NumberInput.tsx'
@@ -162,7 +163,7 @@ export function Log({ a, today, initialDone, initialNote, initialValue = null, y
           </div>
         </div>
 
-        {yes && measure && <MeasureQuestion measure={measure} value={value} onChange={setValue} last={lastAnswer(a, today)} target={a.target} />}
+        {yes && measure && <MeasureQuestion measure={measure} value={value} onChange={setValue} last={lastAnswer(a, today)} target={a.target} down={a.down} size={tapSize(a.ex.ramp)} />}
 
         {no && a.ex.why && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingLeft: 14, borderLeft: `2px solid ${C.rule}`, animation: `riseIn 320ms ${ease} both` }}>
@@ -241,7 +242,7 @@ function lastAnswer(a: Analysis, today: DateKey): number | null {
 }
 
 /** The number for a Metric habit. It starts empty: the number has to be given. */
-function MeasureQuestion({ measure, value, onChange, last, target }: { measure: string; value: number | null; onChange: (v: number | null) => void; last: number | null; target: number | null }) {
+function MeasureQuestion({ measure, value, onChange, last, target, down, size: tap }: { measure: string; value: number | null; onChange: (v: number | null) => void; last: number | null; target: number | null; down: boolean; size: number }) {
   const stepButton = (n: number, text: string, name: string, size: number) => (
     <button
       type="button"
@@ -263,13 +264,13 @@ function MeasureQuestion({ measure, value, onChange, last, target }: { measure: 
           {measure}
         </label>
         <span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'baseline', gap: '0 10px', textAlign: 'right' }}>
-          {last !== null && <span style={{ fontSize: 12, color: C.ink2 }}>Last time: {last}</span>}
-          {target !== null && <span style={{ fontSize: 15, fontWeight: 500, color: C.greenText, whiteSpace: 'nowrap' }}>Target {target}</span>}
+          {last !== null && target === null && <span style={{ fontSize: 12, color: C.ink2 }}>Last time: {last}</span>}
+          {target !== null && <span style={{ fontSize: 15, fontWeight: 500, color: C.greenText, whiteSpace: 'nowrap' }}>Target: {down ? 'at most ' : ''}{target}</span>}
         </span>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, padding: 8, background: C.card, borderRadius: 18 }}>
         {bigSteps && stepButton(-5, '−5', 'Five fewer', 14)}
-        {stepButton(-1, '−', 'One fewer', 22)}
+        {stepButton(-tap, '−', tap === 1 ? 'One fewer' : `${tap} fewer`, 22)}
         <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
           {/* Tap the number to type it: quicker than + for something like 45 minutes. */}
           <NumberInput
@@ -280,7 +281,7 @@ function MeasureQuestion({ measure, value, onChange, last, target }: { measure: 
             style={{ width: '100%', boxSizing: 'border-box', border: 0, padding: 0, borderRadius: 8, background: 'transparent', textAlign: 'center', fontSize: 44, lineHeight: 1, fontWeight: 500, color: C.ink, ...serif }}
           />
         </span>
-        {stepButton(1, '+', 'One more', 22)}
+        {stepButton(tap, '+', tap === 1 ? 'One more' : `${tap} more`, 22)}
         {bigSteps && stepButton(5, '+5', 'Five more', 14)}
       </div>
     </div>

@@ -64,7 +64,7 @@ export function seed(today: DateKey): StoredExperiment[] {
 }
 
 /**
- * &more=1 on a start link: the seed with times of day, plus one Metric, one Ombre and one picture habit,
+ * &more=1 on a start link: the seed with times of day, plus one Metric, an Ombre each way and one picture habit,
  * to look at every kind of row. Made up, like the rest of the seed.
  */
 export function seedMore(today: DateKey): StoredExperiment[] {
@@ -80,6 +80,11 @@ export function seedMore(today: DateKey): StoredExperiment[] {
       ramp: { start: 1, step: 1, every: 3, max: 5, from: ago(8) },
       logs: days<[number | null, number, string]>([[1, 1, ''], [1, 1, 'Wrote to a founder'], [2, 1, ''], [1, 2, 'Only one today'], [2, 2, ''], [null, 0, 'Travelling'], [3, 2, ''], [2, 2, 'Got a reply']], ([value, target, note]) =>
         value === null ? { done: false, note } : { done: true, note, value, target }),
+    },
+    {
+      ...base, id: 'coffee', title: 'Less coffee', startDate: ago(9), measure: 'Cups of coffee', timeOfDay: 'morning', where: 'Water first, then one cup with breakfast',
+      ramp: { start: 4, step: 1, every: 5, max: 1, down: true, from: ago(9) },
+      logs: days<[number, number]>([[4, 4], [3, 4], [5, 4], [4, 4], [4, 4], [3, 4], [3, 3], [4, 3], [2, 3]], ([value, target]) => ({ done: true, note: '', value, target })),
     },
     {
       ...base, id: 'water', title: 'Drink water', startDate: ago(5), measure: 'Litres', where: 'Fill the bottle when I sit down and again at lunch',

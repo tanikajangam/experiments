@@ -1,8 +1,9 @@
 // Metric habits on the Analysis screen: the number over time, and the day-by-day list with the number
 // beside each note. The numbers come from measureStats().
 import { useState, type CSSProperties } from 'react'
-import { formatDay, formatDayShort, numberText, type DateKey, type Analysis, type MeasureDay, type MeasureStats, type Note } from '../lib/consistency.ts'
+import { formatDay, formatDayShort, numberText, targetText, type DateKey, type Analysis, type MeasureDay, type MeasureStats, type Note } from '../lib/consistency.ts'
 import { C, ease, serif } from '../ui.tsx'
+import { Climb } from './Stairs.tsx'
 
 /** Days done before there was a number to give, and the outline around a number. */
 const EDGE = '#8B867A'
@@ -20,7 +21,9 @@ function dayTitle(d: MeasureDay): string {
   return `${formatDayShort(d.day)}: ${d.kind === 'number' ? d.value : d.kind === 'missed' ? 'missed' : 'not recorded'}`
 }
 
-export function MeasureCard({ measure, stats, ramp }: { measure: string; stats: MeasureStats; ramp: Analysis['ramp'] }) {
+export function MeasureCard({ a, stats, today }: { a: Analysis; stats: MeasureStats; today: DateKey }) {
+  const measure = a.ex.measure!
+  const ramp = a.complete ? null : a.ramp
   const past = stats.days.filter((d) => d.kind !== 'today')
   const end: CSSProperties = { fontSize: 10, color: C.ink2 }
   const missed = past.some((d) => d.kind === 'missed')
@@ -29,7 +32,7 @@ export function MeasureCard({ measure, stats, ramp }: { measure: string; stats: 
       <span style={{ fontSize: 14, fontWeight: 500, overflowWrap: 'anywhere' }}>{measure}</span>
       {ramp && (
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
-          <span style={{ fontSize: 20, fontWeight: 500, color: C.greenText }}>Target {ramp.target}</span>
+          <span style={{ fontSize: 20, fontWeight: 500, color: C.greenText }}>{targetText(ramp.target, a.down)}</span>
           {ramp.next !== null && (
             <span style={{ fontSize: 12, color: C.ink2 }}>
               {ramp.next} after {ramp.left} more {ramp.left === 1 ? 'day' : 'days'} at target
@@ -37,6 +40,7 @@ export function MeasureCard({ measure, stats, ramp }: { measure: string; stats: 
           )}
         </div>
       )}
+      {ramp && <Climb a={a} today={today} />}
       {stats.lastLine && (
         <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
           <span style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
@@ -91,12 +95,12 @@ export function MeasureCard({ measure, stats, ramp }: { measure: string; stats: 
 
 const ROWS = 3
 
-export function NumberBadge({ value, target }: { value: number; target?: number | null }) {
-  return <span style={{ flexShrink: 0, padding: '2px 10px', borderRadius: 999, border: `1.5px solid ${EDGE}`, fontSize: 13, fontWeight: 500 }}>{numberText(value, target)}</span>
+export function NumberBadge({ value, target, down }: { value: number; target?: number | null; down?: boolean }) {
+  return <span style={{ flexShrink: 0, padding: '2px 10px', borderRadius: 999, border: `1.5px solid ${EDGE}`, fontSize: 13, fontWeight: 500 }}>{numberText(value, target, down)}</span>
 }
 
 /** The days with a number or a note. Three at first, then all of them. */
-export function DayByDay({ notes, today }: { notes: Note[]; today: DateKey }) {
+export function DayByDay({ notes, today, down }: { notes: Note[]; today: DateKey; down?: boolean }) {
   const [all, setAll] = useState(false)
   if (notes.length === 0) return null
   const shown = all ? notes : notes.slice(0, ROWS)
@@ -112,7 +116,7 @@ export function DayByDay({ notes, today }: { notes: Note[]; today: DateKey }) {
               {n.day === today ? ' · today' : ''} · <span style={{ color: n.result === 'done' ? C.ink2 : C.red }}>{n.result}</span>
               {n.late ? ' · logged next day' : ''}
             </span>
-            {typeof n.value === 'number' && <NumberBadge value={n.value} target={n.target} />}
+            {typeof n.value === 'number' && <NumberBadge value={n.value} target={n.target} down={down} />}
           </div>
           {n.text && <span style={{ fontSize: 13, lineHeight: 1.4 }}>{n.text}</span>}
         </div>

@@ -10,6 +10,13 @@ import { DayByDay, MeasureCard, NumberBadge } from './Measure.tsx'
 const card: CSSProperties = { display: 'flex', flexDirection: 'column', padding: 16, background: C.card, borderRadius: 16 }
 const cardHead: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }
 
+/** Ombre: the three phases go from light to dark, like its stairs (the user's request, Dec 28). */
+const PHASE_SHADES = [
+  { fill: '#6BA57B', track: '#D5DFD0' },
+  { fill: '#2F7A4B', track: '#C3D3C1' },
+  { fill: '#17452A', track: '#AEC5B0' },
+]
+
 export function Analysis({
   a,
   onBack,
@@ -100,7 +107,7 @@ export function Analysis({
           </div>
         </div>
 
-        {stats && (stats.lastLine || a.ramp) && <MeasureCard measure={a.ex.measure!} stats={stats} ramp={a.complete ? null : a.ramp} />}
+        {stats && (stats.lastLine || a.ramp) && <MeasureCard a={a} stats={stats} today={today} />}
 
         <div style={{ ...card, gap: 10 }}>
           <div style={cardHead}>
@@ -113,12 +120,12 @@ export function Analysis({
           <div style={{ display: 'flex', gap: 3 }}>
             {a.phases.map((ph, k) => (
               <div key={ph.label} style={{ flex: ph.lastDay - ph.firstDay + 1, display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-                <div style={{ height: 8, borderRadius: 4, background: C.ground, overflow: 'hidden' }}>
+                <div style={{ height: 8, borderRadius: 4, background: a.ex.ramp ? PHASE_SHADES[k].track : C.ground, overflow: 'hidden' }}>
                   <div
                     style={{
                       height: 8,
                       borderRadius: 4,
-                      background: C.green,
+                      background: a.ex.ramp ? PHASE_SHADES[k].fill : C.green,
                       width: `${ph.fill}%`,
                       transformOrigin: '0 50%',
                       animation: `growX 600ms ${ease} ${150 + 180 * k}ms both`,
@@ -131,45 +138,48 @@ export function Analysis({
           </div>
         </div>
 
-        <div style={{ ...card, gap: 12 }}>
-          <div style={cardHead}>
-            <span style={{ fontSize: 14, fontWeight: 500 }}>Sliding average over time</span>
-            <span style={{ fontSize: 11, color: C.ink2 }}>
-              overall {a.overallPct} · {a.doneTotal}/{a.dueTotal}
-              {a.lateTotal > 0 ? ` · ${a.lateTotal} logged next day` : ''}
-            </span>
-          </div>
-          {a.trend.length > 0 ? (
-            <>
-              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 96, borderBottom: `1.5px solid ${C.rule}` }}>
-                {a.trend.map((b, i) => (
-                  <span
-                    key={b.day}
-                    title={`${formatDayShort(b.day)}: ${b.pct}%`}
-                    style={{
-                      flex: 1,
-                      maxWidth: 16,
-                      borderRadius: '2px 2px 0 0',
-                      background: b.warmingUp ? '#A9B9A4' : C.green,
-                      height: `${Math.max(4, b.pct)}%`,
-                      transformOrigin: '50% 100%',
-                      animation: `growY 500ms ${ease} ${Math.round(250 + (600 * i) / Math.max(1, n))}ms both`,
-                    }}
-                  />
-                ))}
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 10, color: C.ink2 }}>{formatDayShort(a.trend[0].day)}</span>
-                <span style={{ fontSize: 10, color: C.ink2 }}>{formatDayShort(a.trend[a.trend.length - 1].day)}</span>
-              </div>
-              <span style={{ fontSize: 12, color: C.ink2, lineHeight: 1.4 }}>
-                Each bar is your last {WINDOW} scheduled days as of that day. Paler bars had fewer than {WINDOW} to go on.
+        {/* An Ombre has its own chart above, and two looked like the same thing (the user's request, Dec 28). */}
+        {!a.ex.ramp && (
+          <div style={{ ...card, gap: 12 }}>
+            <div style={cardHead}>
+              <span style={{ fontSize: 14, fontWeight: 500 }}>Sliding average over time</span>
+              <span style={{ fontSize: 11, color: C.ink2 }}>
+                overall {a.overallPct} · {a.doneTotal}/{a.dueTotal}
+                {a.lateTotal > 0 ? ` · ${a.lateTotal} logged next day` : ''}
               </span>
-            </>
-          ) : (
-            <span style={{ fontSize: 13, color: C.ink2 }}>No scheduled days have passed yet.</span>
-          )}
-        </div>
+            </div>
+            {a.trend.length > 0 ? (
+              <>
+                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 96, borderBottom: `1.5px solid ${C.rule}` }}>
+                  {a.trend.map((b, i) => (
+                    <span
+                      key={b.day}
+                      title={`${formatDayShort(b.day)}: ${b.pct}%`}
+                      style={{
+                        flex: 1,
+                        maxWidth: 16,
+                        borderRadius: '2px 2px 0 0',
+                        background: b.warmingUp ? '#A9B9A4' : C.green,
+                        height: `${Math.max(4, b.pct)}%`,
+                        transformOrigin: '50% 100%',
+                        animation: `growY 500ms ${ease} ${Math.round(250 + (600 * i) / Math.max(1, n))}ms both`,
+                      }}
+                    />
+                  ))}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: 10, color: C.ink2 }}>{formatDayShort(a.trend[0].day)}</span>
+                  <span style={{ fontSize: 10, color: C.ink2 }}>{formatDayShort(a.trend[a.trend.length - 1].day)}</span>
+                </div>
+                <span style={{ fontSize: 12, color: C.ink2, lineHeight: 1.4 }}>
+                  Each bar is your last {WINDOW} scheduled days as of that day. Paler bars had fewer than {WINDOW} to go on.
+                </span>
+              </>
+            ) : (
+              <span style={{ fontSize: 13, color: C.ink2 }}>No scheduled days have passed yet.</span>
+            )}
+          </div>
+        )}
 
         {a.picture && photoDays.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -200,7 +210,7 @@ export function Analysis({
           </div>
         )}
 
-        {a.metric && <DayByDay notes={a.allNotes} today={today} />}
+        {a.metric && <DayByDay notes={a.allNotes} today={today} down={a.down} />}
 
         {!a.metric && a.notes.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

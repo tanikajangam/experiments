@@ -321,6 +321,7 @@ export default function App() {
           <Edit
             key={id}
             a={sel!}
+            today={today}
             onBack={() => go({ screen: 'analysis' })}
             onSave={(edit) => {
               if (store.editExperiment(id, edit, today)) haptic('tap')

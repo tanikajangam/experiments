@@ -29,14 +29,17 @@ export interface DayLog {
 /** The parts of the day an experiment can belong to. None = any time. */
 export type TimeOfDay = 'morning' | 'afternoon' | 'evening'
 
-/** Ombre: a Metric whose target goes up by `step` after every `every` days at target. */
+/** Ombre: a Metric whose target moves by `step` after every `every` days at target, up or down. */
 export interface Ramp {
   start: number
+  /** Always a size, never negative: stopping below the start is what makes it go down (goesDown). */
   step: number
-  /** Days at target before it goes up. */
+  /** Days at target before it moves. */
   every: number
-  /** The target never goes above this. Null = no limit. */
+  /** Where it stops. Null = no limit (only from before Dec 28; the form now always asks). */
   max: number | null
+  /** Which way it was going, for when the start has been moved to the stop (an edit at the goal). */
+  down?: boolean
   /** The first day this ramp applies; days before it have no target from it. */
   from: DateKey
 }
@@ -75,7 +78,7 @@ export interface Experiment {
   tracking?: 'check' | 'picture' | 'metric'
   /** Metric habits: what is measured. */
   measure?: string
-  /** Ombre habits (a Metric with a rising target). */
+  /** Ombre habits (a Metric with a moving target). */
   ramp?: Ramp | null
   /** When in the day it happens, to group Home. Missing = any time. */
   timeOfDay?: TimeOfDay | null
@@ -175,11 +178,11 @@ export function lastDay(ex: Experiment): DateKey {
 }
 
 /** The days of the week that applied on `day`: an earlier schedule if it was still running, else today's. */
-export function scheduleOn(ex: Experiment, day: DateKey): Weekday[] {
+export function scheduleOn(ex: Pick<Experiment, 'scheduleDays' | 'pastSchedules'>, day: DateKey): Weekday[] {
   return ex.pastSchedules?.find((p) => day <= p.until)?.days ?? ex.scheduleDays
 }
 
-export function isDue(ex: Experiment, day: DateKey): boolean {
+export function isDue(ex: Pick<Experiment, 'scheduleDays' | 'pastSchedules'>, day: DateKey): boolean {
   return scheduleOn(ex, day).includes(weekday(day))
 }
 
@@ -333,10 +336,10 @@ export function nextDue(ex: Experiment, today: DateKey): DateKey | null {
 // The measure (Metric habits)
 // ---------------------------------------------------------------------------
 
-/** A day's number, with its target if it had one: '20', or '3/5'. */
-export const numberText = (value: number, target?: number | null) => (typeof target === 'number' ? `${value}/${target}` : String(value))
+/** A day's number, with its target if it had one: '20', '3/5', or '2 · max 3' for an Ombre going down. */
+export const numberText = (value: number, target?: number | null, down = false) => (typeof target !== 'number' ? String(value) : down ? `${value} · max ${target}` : `${value}/${target}`)
 /** A day's number in words: 'Pages read: 20'. */
-export const valueText = (measure: string, value: number, target?: number | null) => `${measure}: ${numberText(value, target)}`
+export const valueText = (measure: string, value: number, target?: number | null, down = false) => `${measure}: ${numberText(value, target, down)}`
 
 /** Two decimals at most, so 0.1 + 0.2 is 0.3. */
 export const round2 = (n: number) => Math.round(n * 100) / 100
@@ -364,36 +367,57 @@ export function logMissing(ex: Experiment, done: boolean | null, note: string, v
 }
 
 // ---------------------------------------------------------------------------
-// Ombre: a target that goes up
+// Ombre: a target that goes up or down
 // ---------------------------------------------------------------------------
 
 export type RampForm = Omit<Ramp, 'from'>
+/** The same numbers while they are being typed. */
+export type RampDraft = { [K in 'start' | 'step' | 'every' | 'max']: number | null } & { down?: boolean }
 
-/** Whether these numbers make a ramp: it has to go up, and the limit can't be under the start. */
-export function validRamp(r: { [K in keyof RampForm]: number | null }): r is RampForm {
-  return r.start !== null && r.start >= 0 && r.step !== null && r.step > 0 && r.every !== null && Number.isInteger(r.every) && r.every >= 1 && r.every <= TRIAL_DAYS && (r.max === null || r.max >= r.start)
+/** Whether it goes down: it stops below where it starts. Then a day reaches its target by staying at or under it. */
+export const goesDown = (r: RampForm) => r.max !== null && (r.max < r.start || (r.max === r.start && !!r.down))
+
+/** The target after `i` moves, never past the stop. */
+export function rampLevel(r: RampForm, i: number): number {
+  const v = round2(goesDown(r) ? r.start - r.step * i : r.start + r.step * i)
+  return goesDown(r) ? Math.max(r.max!, v) : Math.min(r.max ?? MAX_VALUE, v)
+}
+
+/** 'Target 3', or 'At most 2' going down. */
+export const targetText = (target: number, down: boolean) => `${down ? 'At most' : 'Target'} ${target}`
+
+/** Whether these numbers make a ramp: a real step, and a whole number of days. */
+export function validRamp(r: RampDraft): r is RampForm {
+  return r.start !== null && r.start >= 0 && r.step !== null && r.step > 0 && r.every !== null && Number.isInteger(r.every) && r.every >= 1 && r.every <= TRIAL_DAYS && (r.max === null || r.max >= 0)
 }
 
 /**
- * Where an Ombre stands going into `day`: the target, how many more days at target until it goes up,
- * and what it goes up to (null at the limit). Only days that reached their target move it. A miss, a
- * blank or a lower number holds it where it is, and it never goes down. Null before the ramp begins.
+ * Where an Ombre stands going into `day`: the target, how many more days at target until it moves, and
+ * what to (null at the stop). Only days that reached their target move it. A miss, a blank or a number on
+ * the wrong side holds it where it is, and it never moves back. Null before the ramp begins. For the
+ * staircase: the days at target so far, the days that moved it, and the day this ramp began.
  */
-export function rampAt(ex: Experiment, day: DateKey): { target: number; left: number; next: number | null } | null {
+export function rampAt(ex: Experiment, day: DateKey): { target: number; left: number; next: number | null; hits: number; moved: DateKey[]; from: DateKey } | null {
   const r = ex.ramp
   if (ex.tracking !== 'metric' || !r) return null
   const from = r.from > ex.startDate ? r.from : ex.startDate
   if (day < from) return null
-  const level = (hits: number) => Math.min(r.max ?? MAX_VALUE, round2(r.start + r.step * Math.floor(hits / r.every)))
+  const down = goesDown(r)
+  const level = (hits: number) => rampLevel(r, Math.floor(hits / r.every))
   let hits = 0
+  const moved: DateKey[] = []
   for (const d of Object.keys(ex.logs).sort()) {
     if (d < from || d >= day) continue
     const { done, value, target } = ex.logs[d]
-    if (done && typeof value === 'number' && value >= (target ?? level(hits))) hits++
+    if (!done || typeof value !== 'number') continue
+    const goal = target ?? level(hits)
+    if (down ? value > goal : value < goal) continue
+    hits++
+    if (hits % r.every === 0) moved.push(d)
   }
   const target = level(hits)
   const next = level(hits + r.every)
-  return { target, left: r.every - (hits % r.every), next: next > target ? next : null }
+  return { target, left: r.every - (hits % r.every), next: next !== target ? next : null, hits, moved, from }
 }
 
 /** Ombre: the target for a day. Once logged, it is the one saved with the log. */
@@ -411,9 +435,12 @@ export const rampNow = (ex: Experiment, today: DateKey) => rampAt(ex, newDaysSta
 export function changeRamp(ex: Experiment, form: RampForm, today: DateKey): Ramp {
   const now = rampNow(ex, today)
   const r = ex.ramp
-  const same = now && r && form.start === now.target && form.step === r.step && form.every === r.every && form.max === r.max
-  return same ? r : { start: form.start, step: form.step, every: form.every, max: form.max, from: newDaysStart(ex, today) }
+  const same = now && r && form.start === now.target && form.step === r.step && form.every === r.every && form.max === r.max && goesDown(form) === goesDown(r)
+  return same ? r : newRamp(form, newDaysStart(ex, today))
 }
+
+/** A ramp to save, from the numbers in the form. */
+export const newRamp = (form: RampForm, from: DateKey): Ramp => ({ start: form.start, step: form.step, every: form.every, max: form.max, ...(goesDown(form) ? { down: true } : {}), from })
 
 export interface MeasureDay {
   day: DateKey
@@ -577,6 +604,8 @@ export interface Analysis {
   todayValue: string
   /** Ombre habit: today's target, else null. */
   target: number | null
+  /** Ombre habit: it goes down, so the target is a most, not a least. */
+  down: boolean
   /** Ombre habit: the target from the next day to log on, and what comes after it. */
   ramp: ReturnType<typeof rampAt>
   /** Picture habit: photos log it, not Yes/No. */
@@ -738,8 +767,9 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
     loggedToday,
     todayResult: todayLog ? (todayLog.done ? 'Yes' : 'No') : '',
     metric: ex.tracking === 'metric' && !!ex.measure,
-    todayValue: ex.tracking === 'metric' && ex.measure && todayLog?.done && typeof todayLog.value === 'number' ? valueText(ex.measure, todayLog.value, todayLog.target) : '',
+    todayValue: ex.tracking === 'metric' && ex.measure && todayLog?.done && typeof todayLog.value === 'number' ? valueText(ex.measure, todayLog.value, todayLog.target, !!ex.ramp && goesDown(ex.ramp)) : '',
     target: targetOn(ex, today),
+    down: !!ex.ramp && goesDown(ex.ramp),
     ramp: rampNow(ex, today),
     picture: ex.tracking === 'picture',
     photoTarget: photoTarget(ex),

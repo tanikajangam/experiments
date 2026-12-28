@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
-import { addDays, analyze, earlierLogs, groupByTime, measureStats, parseNumber, rampAt, rampNow, targetOn, validRamp, weeklyStarts, type DayLog, type Ramp } from './lib/consistency.ts'
+import { addDays, analyze, earlierLogs, goesDown, groupByTime, measureStats, parseNumber, rampAt, rampNow, targetOn, validRamp, weeklyStarts, type DayLog, type Ramp } from './lib/consistency.ts'
 import { experimentFromRow } from './lib/rows.ts'
 import { store, type ExperimentEdit, type StoredExperiment } from './store.ts'
 import { fakeBackend, fakeCache, settle } from './test/fakes.ts'
@@ -43,16 +43,17 @@ describe('Ombre: how the target moves', () => {
 
   it('beating the target counts once: no skipping ahead', () => {
     expect(targetAfter([50])).toBe(1)
-    expect(rampAt(ombre([50]), addDays(START, 1))).toEqual({ target: 1, left: 1, next: 2 })
+    expect(rampAt(ombre([50]), addDays(START, 1))).toMatchObject({ target: 1, left: 1, next: 2, hits: 1 })
   })
 
   it('stops at the limit, even when a step would pass it', () => {
-    expect(rampAt(ombre([1, 4, 5, 5], { step: 3, every: 1, max: 5 }), TODAY)).toEqual({ target: 5, left: 1, next: null })
+    expect(rampAt(ombre([1, 4, 5, 5], { step: 3, every: 1, max: 5 }), TODAY)).toMatchObject({ target: 5, left: 1, next: null })
   })
 
-  it('needs a real step up, whole days, and a limit at or above the start', () => {
+  it('needs a real step and whole days; stopping below the start goes down', () => {
     expect(validRamp(RAMP)).toBe(true)
-    for (const bad of [{ start: null }, { step: 0 }, { every: 0 }, { every: 1.5 }, { every: null }, { max: 0.5 }]) expect(validRamp({ ...RAMP, ...bad })).toBe(false)
+    for (const bad of [{ start: null }, { step: 0 }, { every: 0 }, { every: 1.5 }, { every: null }, { max: -1 }]) expect(validRamp({ ...RAMP, ...bad })).toBe(false)
+    expect([{ max: 5 }, { max: null }, { max: 0 }, { max: 1 }, { max: 1, down: true }].map((r) => goesDown({ ...RAMP, ...r }))).toEqual([false, false, true, false, true])
   })
 })
 
@@ -72,7 +73,7 @@ describe('Ombre: the past is never rescored', () => {
     expect(first().logs[TODAY].target).toBe(3)
     store.editExperiment('o', edit({ ramp: { start: 10, step: 5, every: 1, max: null } }), TODAY)
     expect(targetOn(first(), TODAY)).toBe(3)
-    expect(rampNow(first(), TODAY)).toEqual({ target: 10, left: 1, next: 15 }) // from tomorrow: today is logged
+    expect(rampNow(first(), TODAY)).toMatchObject({ target: 10, left: 1, next: 15 }) // from tomorrow: today is logged
     store.editExperiment('o', edit({ startOver: true, ramp: { start: 1, step: 1, every: 2, max: null } }), TODAY)
     expect(first().logs[TODAY].target).toBe(3)
     expect(rampAt(first(), addDays(TODAY, 1))!.target).toBe(1)
@@ -88,7 +89,7 @@ describe('Ombre: the past is never rescored', () => {
     store.reset({ experiments: [ombre([1, 1, 2])] })
     store.editExperiment('o', edit({ title: 'New name', ramp: { start: 2, step: 1, every: 2, max: null } }), TODAY)
     expect(first().ramp).toEqual(RAMP)
-    expect(rampNow(first(), TODAY)).toEqual({ target: 2, left: 1, next: 3 })
+    expect(rampNow(first(), TODAY)).toMatchObject({ target: 2, left: 1, next: 3 })
     store.writeLog('o', false, 'sick', TODAY)
     expect(first().logs[TODAY]).toEqual({ done: false, note: 'sick' })
   })
@@ -129,7 +130,7 @@ describe('decimals', () => {
     fireEvent.change(input, { target: { value: '2.5' } })
     fireEvent.click(screen.getByRole('button', { name: 'One more' }))
     expect(input).toHaveValue('3.5')
-    expect(screen.getByText('Target 1')).toBeInTheDocument()
+    expect(screen.getByText('Target: 1')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Log it' }))
     expect(screen.getByText('Day 10/65 · Messages: 3.5/1')).toBeInTheDocument()
   })
@@ -195,11 +196,14 @@ describe('New Experiment and Edit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Afternoon' }))
     fireEvent.click(screen.getByRole('button', { name: 'Ombre' }))
     fireEvent.change(screen.getByLabelText('What will you measure?'), { target: { value: 'km' } })
-    fireEvent.change(screen.getByLabelText('Go up by'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('Up by'), { target: { value: '' } })
     expect(screen.getByRole('button', { name: 'Start experiment' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('Go up by'), { target: { value: '0.5' } })
+    fireEvent.change(screen.getByLabelText('Up by'), { target: { value: '0.5' } })
+    fireEvent.change(screen.getByLabelText('Stop at'), { target: { value: '' } })
+    expect(screen.getByRole('button', { name: 'Start experiment' })).toBeDisabled() // a stop is always asked for
+    fireEvent.change(screen.getByLabelText('Stop at'), { target: { value: '3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start experiment' }))
-    expect(store.getState().experiments[1]).toMatchObject({ tracking: 'metric', measure: 'km', where: 'Shoes by the door', timeOfDay: 'afternoon', ramp: { start: 1, step: 0.5, every: 7, max: null, from: TODAY } })
+    expect(store.getState().experiments[1]).toMatchObject({ tracking: 'metric', measure: 'km', where: 'Shoes by the door', timeOfDay: 'afternoon', ramp: { start: 1, step: 0.5, every: 7, max: 3, from: TODAY } })
     fireEvent.click(screen.getByRole('button', { name: /^Outreach Day/ }))
     expect(screen.getByText('Target 2')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Change this experiment' }))

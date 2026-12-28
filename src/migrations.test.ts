@@ -67,6 +67,12 @@ describe('migration 0005', () => {
     expect((await db.query(`select target from logs where experiment_id = '${ombre.id}'`)).rows).toEqual([{ target: '1.5' }])
   })
 
+  it('takes a ramp that goes down, with no change to the database', async () => {
+    const down = { start: 4, step: 1, every: 5, max: 1, down: true, from: '2026-12-28' }
+    await send('experiments', experimentToRow({ ...ombre, id: 'dddddddd-0000-4000-8000-00000000000d', title: 'Less coffee', ramp: down }, USER, true))
+    expect((await db.query(`select ramp from experiments where title = 'Less coffee'`)).rows).toEqual([{ ramp: down }])
+  })
+
   it('refuses a ramp that can’t rise, one on a check-in, and an unknown time of day', async () => {
     const bad = (over: object) => send('experiments', { ...experimentToRow(ombre, USER, true), id: crypto.randomUUID(), ...over })
     await expect(bad({ ramp: { ...ombre.ramp, step: 0 } })).rejects.toThrow('ramp_valid')

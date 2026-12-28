@@ -1,19 +1,21 @@
 // Edit a running experiment (not in the prototype, see CLAUDE.md): loosen or reword the rule when it
 // isn't working, change the days, turn a check-in into a Metric, start over, or remove it. Styled like New Experiment.
 import { useState } from 'react'
-import { validRamp, type Analysis, type TimeOfDay } from '../lib/consistency.ts'
+import { goesDown, lastDay, newDaysStart, validRamp, type Analysis, type DateKey, type RampDraft, type TimeOfDay } from '../lib/consistency.ts'
 import { sameDays, useStore, type ExperimentEdit } from '../store.ts'
 import { BackIcon, C, primaryButton, roundIconButton, screenRoot, stickyBar, TOP } from '../ui.tsx'
-import { DayPicker, MeasureField, NEW_RAMP, RampFields, SystemField, TimePicker, field, label, pill, textArea, type RampDraft } from './Create.tsx'
+import { DayPicker, MeasureField, SystemField, TimePicker, field, label, pill, textArea } from './Create.tsx'
+import { NEW_RAMP, StairSetup } from './Stairs.tsx'
 
 interface Props {
   a: Analysis
+  today: DateKey
   onBack: () => void
   onSave: (edit: ExperimentEdit) => void
   onRemove: () => void
 }
 
-export function Edit({ a, onBack, onSave, onRemove }: Props) {
+export function Edit({ a, today, onBack, onSave, onRemove }: Props) {
   const ex = a.ex
   const [title, setTitle] = useState(ex.title)
   const [days, setDays] = useState(ex.scheduleDays)
@@ -26,17 +28,20 @@ export function Edit({ a, onBack, onSave, onRemove }: Props) {
   const [time, setTime] = useState<TimeOfDay | null>(ex.timeOfDay ?? null)
   const [startOver, setStartOver] = useState(false)
   // An Ombre opens on its target now, or its first one when starting over, until a number is typed.
-  const saved: RampDraft = ex.ramp ? { ...ex.ramp, start: startOver ? ex.ramp.start : (a.ramp?.target ?? ex.ramp.start) } : NEW_RAMP
+  const saved: RampDraft = ex.ramp ? { ...ex.ramp, start: startOver ? ex.ramp.start : (a.ramp?.target ?? ex.ramp.start), down: goesDown(ex.ramp) } : NEW_RAMP
   const [typedRamp, setTypedRamp] = useState<RampDraft | null>(null)
-  const { start, step, every, max } = typedRamp ?? saved
-  const ramp = { start, step, every, max }
+  const { start, step, every, max, down } = typedRamp ?? saved
+  const ramp: RampDraft = { start, step, every, max, down }
+  const sameRamp = !!ex.ramp && start === saved.start && step === saved.step && every === saved.every && max === saved.max && down === saved.down
+  // One from before Dec 28 may have no stop; it can stay that way.
+  const stopOk = max !== null || (!!ex.ramp && ex.ramp.max === null)
   const [confirming, setConfirming] = useState(false)
 
   const daysChanged = !sameDays(days, ex.scheduleDays)
   const measureChanged = metric && (!a.metric || measure.trim() !== ex.measure)
-  const rampChanged = (tracking === 'ombre') !== !!ex.ramp || (tracking === 'ombre' && typedRamp !== null)
+  const rampChanged = (tracking === 'ombre') !== !!ex.ramp || (tracking === 'ombre' && !sameRamp)
   const changed = measureChanged || rampChanged || time !== (ex.timeOfDay ?? null) || title.trim() !== ex.title || daysChanged || where.trim() !== (ex.where ?? '') || why.trim() !== (ex.why ?? '')
-  const valid = title.trim().length > 0 && days.length > 0 && (!metric || measure.trim().length > 0) && (tracking !== 'ombre' || validRamp(ramp)) && (changed || startOver)
+  const valid = title.trim().length > 0 && days.length > 0 && (!metric || measure.trim().length > 0) && (tracking !== 'ombre' || (validRamp(ramp) && stopOk)) && (changed || startOver)
 
   // A Metric never goes back to a check-in, and a picture habit stays one.
   const kinds: ['check' | 'metric' | 'ombre', string][] = a.picture
@@ -103,7 +108,16 @@ export function Edit({ a, onBack, onSave, onRemove }: Props) {
           </div>
         )}
         {metric && <MeasureField value={measure} onChange={setMeasure} />}
-        {tracking === 'ombre' && <RampFields ramp={ramp} onChange={setTypedRamp} />}
+        {tracking === 'ombre' && (
+          <StairSetup
+            id="edit"
+            ramp={ramp}
+            onChange={setTypedRamp}
+            days={days}
+            first={startOver ? today : newDaysStart(ex, today)}
+            {...(startOver ? {} : { dayOne: ex.startDate, last: lastDay(ex), hits: sameRamp && a.ramp ? a.ramp.hits % ex.ramp!.every : 0 })}
+          />
+        )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <span style={label}>Your progress</span>

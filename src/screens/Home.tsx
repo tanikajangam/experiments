@@ -1,6 +1,6 @@
 // Home: Ready to decide, Today, the four tiers, Decided, and the New Experiment bar with the bell.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { TIERS, addDays, analyze, canLogYesterday, formatDay, formatDayLong, groupByTime, type Analysis, type DateKey, type Segment } from '../lib/consistency.ts'
+import { TIERS, addDays, analyze, canLogYesterday, formatDay, formatDayLong, groupByTime, targetText, type Analysis, type DateKey, type Segment } from '../lib/consistency.ts'
 import { format12, toMinutes } from '../lib/dial.ts'
 import { useStore } from '../store.ts'
 import { BellIcon, C, CameraIcon, CheckIcon, CrossIcon, PlusIcon, ease, eyebrow, haptic, screenRoot, sectionHeading, serif, TOP_HEADING } from '../ui.tsx'
@@ -368,7 +368,7 @@ function TodayRow({
     ? `${a.dayLine}${a.todayValue ? ` · ${a.todayValue}` : ''}`
     : a.picture
       ? `${a.finalDay ? 'Final day' : a.dayLine} · ${a.photosToday}/${a.photoTarget} photos`
-      : `${a.finalDay ? 'Final day' : a.dayLine} · ${a.target === null ? a.standingText : `Target ${a.target}`}`
+      : `${a.finalDay ? 'Final day' : a.dayLine} · ${a.target === null ? a.standingText : targetText(a.target, a.down)}`
   const id = a.ex.id
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px 10px 14px', borderTop: first ? 0 : `1px solid ${C.ground}` }}>

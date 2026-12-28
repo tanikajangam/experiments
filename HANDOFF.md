@@ -11,11 +11,12 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
 - Everything described here is live.
-- Tests: 225 passing (`npm test`).
+- Tests: 244 passing (`npm test`).
 
 ## Live since Dec 28
 
 - **Save note on the picture page.** As soon as a note is typed, or once today's photos are all in, the big button is "Save note", with a round camera button beside it for extra photos. No migration and no function to deploy. Not tried on a phone yet.
+- **Ombre goes down as well as up, with a staircase instead of four boxes.** See `CLAUDE.md` for what it does. No migration: going down is a stop below the start, which the `0005` rule already allows. The Edge Functions weren't redeployed and don't need it: they never read the target. Not tried on a phone yet: dragging the two numbers, tapping their arrows, and whether tapping a number opens the keyboard.
 
 ## Live since Dec 26
 
@@ -33,10 +34,10 @@ Reasons are in `design/ombre-and-home.md`.
 
 1. Below target still counts as done. The number has never changed the score (Dec 15), and this keeps it so.
 2. The target goes up after a number of days *at target*, not after a number of calendar days, so a bad week never makes it harder.
-3. A miss, a blank or a lower number holds the target. It never goes down. Beating the target counts as one day.
+3. A miss, a blank or a number on the wrong side of the target holds it. It never moves back. Beating the target counts as one day.
 4. Each log keeps the target it was made with. Changing the numbers applies from the first day not logged yet.
 5. "Start over at day 1" puts the target back to its first number.
-6. It starts as 1, up by 1, after 7 days at target, no limit. All four can be changed, decimals too.
+6. It starts as 1, up by 1, after 7 days at target, stopping at 5 (no limit until Dec 28). All four can be changed, decimals too, except that days are whole.
 7. A check-in or Metric can become an Ombre in Edit, and an Ombre can go back to a plain Metric.
 
 Migration `0005` was applied on Dec 26 (three empty columns). Without it the app hides Ombre and time of day (`loadExperiments()` in `backend.ts`). The number 0004 is skipped on purpose, for other unfinished work.

@@ -14,6 +14,7 @@ import {
   canLogYesterday,
   changeDays,
   changeRamp,
+  newRamp,
   lastDay,
   localDateKey,
   logFlash,
@@ -626,7 +627,7 @@ export const store = {
       tracking: form.tracking,
       ...(form.tracking === 'picture' ? { photoTarget: Math.min(6, Math.max(1, Math.round(form.photoTarget ?? 1))), photos: [] } : {}),
       ...(measure ? { measure } : {}),
-      ...(ramp ? { ramp: { ...ramp, from: today } } : {}),
+      ...(ramp ? { ramp: newRamp(ramp, today) } : {}),
       ...(form.timeOfDay ? { timeOfDay: form.timeOfDay } : {}),
       logs: {},
     }
@@ -656,7 +657,7 @@ export const store = {
         ? null
         : restart
           ? edit.ramp || ex.ramp
-            ? { ...(edit.ramp ?? ex.ramp!), from: today }
+            ? newRamp(edit.ramp ?? ex.ramp!, today)
             : undefined
           : edit.ramp
             ? changeRamp(ex, edit.ramp, today)
