@@ -2,8 +2,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
-import { addDays, analyze } from './lib/consistency.ts'
+import { addDays, analyze, canLogYesterday } from './lib/consistency.ts'
 import type { ProcessedPhoto } from './lib/image.ts'
+import { SKIPPED, experimentFromRow, logToRow } from './lib/rows.ts'
 import { photoProcessor } from './photos.tsx'
 import { PhotoReview } from './screens/PhotoReview.tsx'
 import { store, type NewPhoto, type StoredExperiment } from './store.ts'
@@ -206,6 +207,41 @@ describe('photos: the screens', () => {
       })
       await waitFor(() => expect(screen.getByText('Done for yesterday')).toBeInTheDocument())
       expect(ex().photos).toMatchObject([{ day: '2026-11-09', addedOn: TODAY }])
+    })
+
+    it('the x logs a no with a note: the row goes, the day is missed, and photos can’t change it', async () => {
+      one()
+      render(<App />)
+      fireEvent.click(screen.getByRole('button', { name: 'Didn’t do it yesterday: Eat 3 meals a day' }))
+      expect(screen.getByRole('button', { name: 'No' })).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('button', { name: 'Add a note to log' })).toBeDisabled()
+      fireEvent.change(screen.getByLabelText('A note for future you'), { target: { value: 'Fell asleep.' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Log the miss' }))
+      expect(screen.queryByRole('region', { name: 'Yesterday' })).toBeNull()
+      expect(ex().logs['2026-11-09']).toEqual({ done: false, note: 'Fell asleep.', late: true, skipped: true })
+      await store.addPhotos('meals-pic', [shot('2026-11-09')], TODAY)
+      expect(analyze(ex(), TODAY).resolved.find((o) => o.day === '2026-11-09')?.status).toBe('missed')
+    })
+
+    it('Yes on that screen goes to the picture page for yesterday', () => {
+      one()
+      render(<App />)
+      fireEvent.click(screen.getByRole('button', { name: 'Didn’t do it yesterday: Eat 3 meals a day' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
+      expect(screen.getByRole('button', { name: 'Take a photo' })).toBeInTheDocument()
+      expect(screen.getByText(/Mon, Nov 9/)).toHaveTextContent('yesterday')
+      expect(ex().logs).toEqual({})
+    })
+
+    it('a no survives a reload; a note typed without the photo leaves the day open', () => {
+      const load = (value: number | null) =>
+        experimentFromRow({
+          id: 'e', title: 'Meals', where_note: null, why_note: null, schedule_days: [0, 1, 2, 3, 4, 5, 6], tracking: 'picture', photo_target: 1, start_date: '2026-11-02', photos: [], decisions: null,
+          logs: [{ day: '2026-11-09', done: false, note: 'x', value, logged_at: '2026-11-09T12:00:00Z' }],
+        })
+      expect(logToRow('e', '2026-11-09', false, 'x', SKIPPED).value).toBe(0)
+      expect(canLogYesterday(load(SKIPPED), TODAY)).toBeNull()
+      expect(canLogYesterday(load(null), TODAY)).toBe('2026-11-09')
     })
 
     it('if midnight passes first, the photo is kept, the day stays missed, and it says why', async () => {

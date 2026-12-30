@@ -32,9 +32,11 @@ interface Props {
   onBack: () => void
   onSubmit: (done: boolean, note: string, value: number | null) => void
   onClear: () => void
+  /** Picture habits (only a "no" is logged here): Yes goes to the picture page instead. */
+  onPhotos?: () => void
 }
 
-export function Log({ a, today, initialDone, initialNote, initialValue = null, yesterday = false, onBack, onSubmit, onClear }: Props) {
+export function Log({ a, today, initialDone, initialNote, initialValue = null, yesterday = false, onBack, onSubmit, onClear, onPhotos }: Props) {
   const [done, setDone] = useState<boolean | null>(initialDone)
   const [note, setNote] = useState(initialNote)
   const [value, setValue] = useState<number | null>(initialValue)
@@ -45,7 +47,7 @@ export function Log({ a, today, initialDone, initialNote, initialValue = null, y
 
   // Voice sets yes or not today if that was said, and adds the note; nothing is saved until Log it.
   const voice = useVoice('log', (f) => {
-    if (f.done !== null) setDone(f.done)
+    if (f.done !== null && !(f.done && onPhotos)) setDone(f.done)
     if (f.note) setNote((cur) => (cur.trim() ? `${cur.trim()} ${f.note}` : f.note!))
   })
   const status = voiceStatus(voice.state)
@@ -56,6 +58,7 @@ export function Log({ a, today, initialDone, initialNote, initialValue = null, y
 
   const pick = (v: boolean) => () => {
     haptic(v ? 'yes' : 'no')
+    if (v && onPhotos) return onPhotos()
     setDone(v)
   }
 

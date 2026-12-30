@@ -31,7 +31,7 @@ import {
 import type { DecideAnswers } from './lib/decision.ts'
 import type { AudioFormat, VoiceForm } from './lib/voice.ts'
 import { buildExport } from './lib/exportData.ts'
-import { DEFAULT_REMINDER, byTaken, decisionToRow, experimentFromRow, experimentToRow, logToRow, photoPaths, photoToRow, reminderFromProfile } from './lib/rows.ts'
+import { DEFAULT_REMINDER, byTaken, decisionToRow, experimentFromRow, experimentToRow, logToRow, SKIPPED, photoPaths, photoToRow, reminderFromProfile } from './lib/rows.ts'
 
 export type { DecideAnswers } from './lib/decision.ts'
 
@@ -589,9 +589,12 @@ export const store = {
   logYesterday(id: string, day: DateKey, done: boolean, today: DateKey, note = '', value: number | null = null): { flash: string } | null {
     const ex = find(id)
     if (!ex || canLogYesterday(ex, today) !== day) return null
+    // A picture habit's yes is its photos, so only a "no" is logged here.
+    const skipped = ex.tracking === 'picture'
+    if (skipped && done) return null
     const before = analyze(ex, today)
-    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...keptValue(ex, day, done, value) } } }
-    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, after.logs[day].value, sentTarget(after.logs[day].target)) }])
+    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...(skipped ? { skipped } : {}), ...keptValue(ex, day, done, value) } } }
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, skipped ? SKIPPED : after.logs[day].value, sentTarget(after.logs[day].target)) }])
     return { flash: logFlash(before, analyze(after, today)) }
   },
 
@@ -768,7 +771,7 @@ export const store = {
   /** Picture habits: today's note. The photos decide done or missed; the note rides along. */
   saveNote(id: string, note: string, day: DateKey) {
     const ex = find(id)
-    if (!ex || ex.tracking !== 'picture' || ex.decision) return
+    if (!ex || ex.tracking !== 'picture' || ex.decision || ex.logs[day]?.skipped) return
     const a = analyze(ex, day)
     if (!a.dueToday || (ex.logs[day]?.note ?? '') === note.trim()) return
     const done = a.loggedToday

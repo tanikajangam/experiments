@@ -11,11 +11,12 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
 - Everything described here is live.
-- Tests: 253 passing (`npm test`).
+- Tests: 256 passing (`npm test`).
 
 ## Live since Dec 30
 
 - **Picture habits are in the Yesterday section.** A missed photo had no row there. A photo added the next day now counts. No migration and no function to deploy (`remind` only asks about today). No past day changed: every photo so far was added on its own day. Not tried on a phone yet.
+- **An x on picture habits in the Yesterday section**, to say no with a note and clear the row. No migration. Not tried on a phone yet.
 - **"Export all my data" moved** from every Analysis screen to the bottom of Home.
 
 ## Live since Dec 28

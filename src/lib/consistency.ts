@@ -24,6 +24,8 @@ export interface DayLog {
   value?: number | null
   /** Ombre habits: the target when the day was logged. Kept, so later changes never touch a past day. */
   target?: number | null
+  /** Picture habits: a "no" that was chosen. A note typed before the photos are in is also not done, but the day is still open. */
+  skipped?: boolean
 }
 
 /** The parts of the day an experiment can belong to. None = any time. */
@@ -269,11 +271,11 @@ export function photoTarget(ex: Experiment): number {
 
 /**
  * The day's log as the rules read it. Check-in: what was logged. Picture: done once the photos that
- * count reach the target; until then nothing, so a past day is missed and today is pending, exactly
+ * count reach the target, or missed once "no" was chosen; until then nothing, so a past day is missed and today is pending, exactly
  * like a check-in day with no log. Every rule below reads days through this.
  */
 export function dayLog(ex: Experiment, day: DateKey): DayLog | undefined {
-  if (ex.tracking !== 'picture') return ex.logs[day]
+  if (ex.tracking !== 'picture' || ex.logs[day]?.skipped) return ex.logs[day]
   if (photosCounted(ex, day) < photoTarget(ex)) return undefined
   // Done only thanks to photos added the next day: marked, like a check-in logged the next day.
   const onTheDay = (ex.photos ?? []).filter((p) => p.day === day && p.addedOn === day).length

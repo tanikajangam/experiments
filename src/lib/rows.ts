@@ -107,6 +107,12 @@ export function experimentToRow(ex: StoredExperiment, userId: string, newColumns
 }
 
 /** `target`: undefined leaves the column out (the database doesn't have it yet). */
+/**
+ * Picture habits: `value` 0 on a log that isn't done means "no" was chosen (DayLog.skipped). They have no
+ * number of their own, so the column is free, and a note typed before the photos leaves it null.
+ */
+export const SKIPPED = 0
+
 export function logToRow(experimentId: string, day: DateKey, done: boolean, note: string, value: number | null = null, target?: number | null): LogRow {
   return { experiment_id: experimentId, day, done, note: blankToNull(note), value, ...(target === undefined ? {} : { target }) }
 }
@@ -139,6 +145,11 @@ export function experimentFromRow(row: LoadedExperiment, timeZone = 'UTC'): Stor
   const logs: StoredExperiment['logs'] = {}
   for (const l of row.logs ?? []) {
     const late = !!l.logged_at && localDateKey(new Date(l.logged_at), timeZone) > l.day
+    if (row.tracking === 'picture') {
+      const skipped = !l.done && l.value !== null && l.value !== undefined && Number(l.value) === SKIPPED
+      logs[l.day] = { done: l.done, note: l.note ?? '', ...(late ? { late: true } : {}), ...(skipped ? { skipped: true } : {}) }
+      continue
+    }
     logs[l.day] = { done: l.done, note: l.note ?? '', ...(late ? { late: true } : {}), ...(l.value === null || l.value === undefined ? {} : { value: Number(l.value) }), ...(l.target === null || l.target === undefined ? {} : { target: Number(l.target) }) }
   }
   const d = Array.isArray(row.decisions) ? (row.decisions[0] ?? null) : row.decisions

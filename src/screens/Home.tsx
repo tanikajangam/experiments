@@ -39,7 +39,7 @@ interface Props {
   onDecide: (id: string) => void
   onCreate: () => void
   onExport: () => void
-  /** Opens the Log screen for yesterday, or the picture page (no answer to pick there: null). */
+  /** Opens the Log screen for yesterday, or the picture page (null: the photos are the yes). */
   onYesterday?: (id: string, done: boolean | null) => void
 }
 
@@ -166,19 +166,17 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit
                       {a.picture ? ` · ${photosCounted(a.ex, addDaysBack(today))}/${a.photoTarget} photos` : ''}
                     </span>
                   </div>
+                  <button onClick={() => onYesterday!(a.ex.id, false)} aria-label={`Didn’t do it yesterday: ${a.title}`} style={roundButton(false)}>
+                    <CrossIcon />
+                  </button>
                   {a.picture ? (
                     <button onClick={() => onYesterday!(a.ex.id, null)} aria-label={`Add yesterday’s photo: ${a.title}`} style={roundButton(true)}>
                       <CameraIcon size={20} />
                     </button>
                   ) : (
-                    <>
-                      <button onClick={() => onYesterday!(a.ex.id, false)} aria-label={`Didn’t do it yesterday: ${a.title}`} style={roundButton(false)}>
-                        <CrossIcon />
-                      </button>
-                      <button onClick={() => onYesterday!(a.ex.id, true)} aria-label={`Did it yesterday: ${a.title}`} style={roundButton(true)}>
-                        <CheckIcon />
-                      </button>
-                    </>
+                    <button onClick={() => onYesterday!(a.ex.id, true)} aria-label={`Did it yesterday: ${a.title}`} style={roundButton(true)}>
+                      <CheckIcon />
+                    </button>
                   )}
                 </div>
               ))}

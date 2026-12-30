@@ -243,7 +243,8 @@ export default function App() {
       )
     case 'log': {
       const log = sel!.ex.logs[today]
-      if (sel!.picture) {
+      // The x on a picture habit's yesterday opens Log, to say no; everything else there is the photos.
+      if (sel!.picture && !(nav.logYesterday && nav.logPreset === false)) {
         const id = sel!.ex.id
         const yesterday = nav.logYesterday ?? null
         const day = yesterday ?? today
@@ -286,6 +287,7 @@ export default function App() {
               onBack={goHome}
               onSubmit={(done, note, value) => writeYesterday(sel!.ex.id, yesterday, done, note, value)}
               onClear={() => {}}
+              onPhotos={sel!.picture ? () => go({ logPreset: null }) : undefined}
             />
           </div>
         )
@@ -356,7 +358,7 @@ export default function App() {
             today={today}
             onBack={() => go({ screen: nav.photoReturn })}
             onDelete={(photoId) => store.deletePhoto(id, photoId)}
-            onCamera={() => go({ screen: 'log', logReturn: nav.photoReturn === 'analysis' ? 'analysis' : nav.logReturn, logYesterday: nav.photoDay && nav.photoDay !== today ? nav.photoDay : null })}
+            onCamera={() => go({ screen: 'log', logReturn: nav.photoReturn === 'analysis' ? 'analysis' : nav.logReturn, logPreset: null, logYesterday: nav.photoDay && nav.photoDay !== today ? nav.photoDay : null })}
           />
         </div>
       )
