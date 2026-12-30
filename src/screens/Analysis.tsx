@@ -22,7 +22,6 @@ export function Analysis({
   onBack,
   onLog,
   onDecide,
-  onExport,
   onEdit,
   onOpenDay = () => {},
   today,
@@ -31,7 +30,6 @@ export function Analysis({
   onBack: () => void
   onLog: () => void
   onDecide: () => void
-  onExport: () => void
   /** Opens the edit screen. Hidden once the decision is made. */
   onEdit?: () => void
   onOpenDay?: (day: DateKey) => void
@@ -264,15 +262,6 @@ export function Analysis({
             <span style={{ fontSize: 13, lineHeight: 1.4 }}>{a.decisionText}</span>
           </div>
         )}
-
-        {/* Not in the prototype (step 8, see CLAUDE.md): a copy of everything, as a file to keep. */}
-        <button
-          type="button"
-          onClick={onExport}
-          style={{ alignSelf: 'center', minHeight: 44, padding: '0 20px', borderRadius: 999, border: `1.5px solid ${C.rule}`, background: 'transparent', color: C.ink2, fontSize: 14, cursor: 'pointer' }}
-        >
-          Export all my data
-        </button>
       </div>
 
       {a.dueNow && (

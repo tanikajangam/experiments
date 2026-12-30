@@ -1,6 +1,6 @@
 # Handoff: where this project stands
 
-Last updated 2026-12-28. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
+Last updated 2026-12-30. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
 
 This repo is public. Nothing secret or personal belongs in this file or anywhere else in the repo.
 
@@ -11,7 +11,12 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
 - Everything described here is live.
-- Tests: 244 passing (`npm test`).
+- Tests: 253 passing (`npm test`).
+
+## Live since Dec 30
+
+- **Picture habits are in the Yesterday section.** A missed photo had no row there. A photo added the next day now counts. No migration and no function to deploy (`remind` only asks about today). No past day changed: every photo so far was added on its own day. Not tried on a phone yet.
+- **"Export all my data" moved** from every Analysis screen to the bottom of Home.
 
 ## Live since Dec 28
 
@@ -60,7 +65,7 @@ These were requested in conversation on Dec 8 and are described in `CLAUDE.md`:
 
 - **Edit screen:** pencil on Analysis. Reword, change days (keeps the history since Dec 15), start over at day 1, or remove. Starting over keeps old logs and doesn't use a weekly start (the limit counts `experiments.created_at`).
 - **"Before you started over"** section on Analysis (`earlierLogs()` in `consistency.ts`).
-- **Grace period:** until the end of the next day (until 12 pm before Dec 24), a blank yesterday on a check-in habit can be logged from a "Yesterday" section on Home (`canLogYesterday()`), marked "logged next day" from `logs.logged_at`.
+- **Grace period:** until the end of the next day (until 12 pm before Dec 24), a blank yesterday can be logged (picture habits too since Dec 30) from a "Yesterday" section on Home (`canLogYesterday()`), marked "logged next day" from `logs.logged_at`.
 
 Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 
@@ -70,7 +75,7 @@ Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 
 ## Open items
 
-0. **Picture habits aren't in the Yesterday section (asked Dec 25, not built).** It follows the photo rule: a photo counts only if it was taken *and* added on its own day, so a row there would have nothing to offer that counts. Offered: let a photo *taken* yesterday, by the date inside it, still count if it's added before midnight today, the same grace check-ins have. That changes the photo rule, so it is the owner's choice.
+0. **A picture habit reported missing from Today, Evening (Dec 30, open).** The owner says one isn't there on the phone. Drawing Home from the real saved rows shows it, so the cause isn't in the data or the live code. Waiting for a screenshot.
 1. **Grace period for already-logged days (undecided).** The owner asked whether a previous log can be edited. Today only a *blank* yesterday can be logged. Offered: also allow changing yesterday's answer and note. No answer yet; ask before building.
 2. **Editing a past day's note.** Suggested as safe (a note doesn't change the score). Not requested yet.
 3. **Mic permission asks every time on iPhone.** An iOS limit for home-screen apps. Offered: keep the mic stream for 5 minutes after a recording (the orange dot stays on meanwhile). No answer yet. See `release()` in `src/voice.tsx`.

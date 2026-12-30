@@ -33,8 +33,14 @@ describe('canLogYesterday', () => {
     expect(canLogYesterday(retainer({ startDate: '2026-09-05' }), TODAY)).toBeNull() // day 65 was Nov 8
   })
 
-  it('leaves out picture habits and decided experiments', () => {
-    expect(canLogYesterday(retainer({ tracking: 'picture', photoTarget: 1, photos: [] }), TODAY)).toBeNull()
+  it('allows a picture habit that is short of its photos, not one that has them', () => {
+    const pic = (days: string[]) => retainer({ tracking: 'picture', photoTarget: 2, photos: days.map((day) => ({ day, addedOn: day })) as never })
+    expect(canLogYesterday(pic([]), TODAY)).toBe(Y)
+    expect(canLogYesterday(pic([Y]), TODAY)).toBe(Y)
+    expect(canLogYesterday(pic([Y, Y]), TODAY)).toBeNull()
+  })
+
+  it('leaves out decided experiments', () => {
     expect(canLogYesterday(retainer({ decision: { outcome: 'keep', date: Y } }), TODAY)).toBeNull()
   })
 })

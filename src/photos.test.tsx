@@ -63,10 +63,17 @@ describe('photos: the store', () => {
     expect(ex().photos).toHaveLength(1)
   })
 
-  it('a late upload is kept with its day but never turns the miss into done', async () => {
+  it('older than yesterday: a late upload is kept with its day but never turns the miss into done', async () => {
+    await store.addPhotos('meals-pic', [shot('2026-11-08'), shot('2026-11-08'), shot('2026-11-08')], TODAY)
+    expect(ex().photos!.filter((p) => p.day === '2026-11-08')).toHaveLength(3)
+    expect(analyze(ex(), TODAY).resolved.find((o) => o.day === '2026-11-08')?.status).toBe('missed')
+  })
+
+  it('yesterday: photos added today make it done, and leave today alone', async () => {
     await store.addPhotos('meals-pic', [shot('2026-11-09'), shot('2026-11-09'), shot('2026-11-09')], TODAY)
-    expect(ex().photos!.filter((p) => p.day === '2026-11-09')).toHaveLength(3)
-    expect(analyze(ex(), TODAY).resolved.find((o) => o.day === '2026-11-09')?.status).toBe('missed')
+    const a = analyze(ex(), TODAY)
+    expect(a.resolved.find((o) => o.day === '2026-11-09')?.status).toBe('done')
+    expect(a).toMatchObject({ lateTotal: 1, photosToday: 0, loggedToday: false })
   })
 
   it('deleting a photo recounts the day', async () => {
@@ -149,7 +156,7 @@ describe('photos: the screens', () => {
   it('Home: the camera opens the picture page, which says how many photos and what to note; a photo ticks it', async () => {
     photoProcessor.current = async () => fakeProcessed(`${TODAY}T08:00:00`, `h-${++n}`)
     render(<App />)
-    expect(screen.getByText(/0\/3 photos/)).toBeInTheDocument()
+    expect(screen.getByText(/Day 9\/65 · 0\/3 photos/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Take a photo: Eat 3 meals a day' }))
     expect(screen.getByText('3 more photos to take')).toBeInTheDocument()
     expect(screen.getByLabelText('What made today easier or harder?')).toBeInTheDocument()
@@ -159,7 +166,68 @@ describe('photos: the screens', () => {
     })
     await waitFor(() => expect(screen.getByText('2 more photos to take')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(screen.getByText(/1\/3 photos/)).toBeInTheDocument()
+    expect(screen.getByText(/Day 9\/65 · 1\/3 photos/)).toBeInTheDocument()
+  })
+
+  describe('yesterday, until midnight', () => {
+    const one = () => store.reset({ experiments: [meals({ photoTarget: 1 })] })
+    const row = () => screen.queryByRole('button', { name: 'Add yesterday’s photo: Eat 3 meals a day' })
+    const pick = (kind: 'camera' | 'library') =>
+      act(async () => {
+        fireEvent.change(screen.getByTestId(`photo-input-${kind}`), { target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } })
+      })
+
+    it('a photo and a note from the Yesterday row go on yesterday, not today', async () => {
+      one()
+      photoProcessor.current = async () => fakeProcessed(`${TODAY}T08:00:00`, `h-${++n}`)
+      render(<App />)
+      expect(screen.getByRole('region', { name: 'Yesterday' })).toHaveTextContent('Mon, Nov 9 · 0/1 photos')
+      fireEvent.click(row()!)
+      expect(screen.getByText(/Mon, Nov 9/)).toHaveTextContent('Mon, Nov 9 · yesterday')
+      await pick('camera')
+      await waitFor(() => expect(screen.getByText('Done for yesterday')).toBeInTheDocument())
+      fireEvent.change(screen.getByLabelText('What made yesterday easier or harder?'), { target: { value: 'Made it in bed.' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+      expect(row()).toBeNull()
+      expect(ex().logs).toEqual({ '2026-11-09': { done: true, note: 'Made it in bed.' } })
+      expect(ex().photos).toMatchObject([{ day: '2026-11-09', addedOn: TODAY }])
+      expect(analyze(ex(), TODAY)).toMatchObject({ photosToday: 0, lateTotal: 1, allNotes: [{ day: '2026-11-09', late: true }] })
+    })
+
+    it.each([['taken this morning', `${TODAY}T07:00:00`], ['with no date', null]])('an upload %s goes on yesterday from there', async (_, takenAt) => {
+      one()
+      photoProcessor.current = async () => fakeProcessed(takenAt, `h-${++n}`)
+      render(<App />)
+      fireEvent.click(row()!)
+      await pick('library')
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save photo' })).toBeInTheDocument())
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save photo' }))
+      })
+      await waitFor(() => expect(screen.getByText('Done for yesterday')).toBeInTheDocument())
+      expect(ex().photos).toMatchObject([{ day: '2026-11-09', addedOn: TODAY }])
+    })
+
+    it('if midnight passes first, the photo is kept, the day stays missed, and it says why', async () => {
+      one()
+      photoProcessor.current = async () => fakeProcessed(null, `h-${++n}`)
+      render(<App />)
+      fireEvent.click(row()!)
+      vi.setSystemTime(new Date(2026, 10, 11, 0, 1))
+      await pick('camera')
+      await waitFor(() => expect(store.getState().problem?.message).toContain('past midnight'))
+      expect(ex().photos).toMatchObject([{ day: '2026-11-09', addedOn: '2026-11-11' }])
+      expect(analyze(ex(), '2026-11-11').resolved.find((o) => o.day === '2026-11-09')?.status).toBe('missed')
+    })
+
+    it('opening today’s page afterwards is for today again', () => {
+      one()
+      render(<App />)
+      fireEvent.click(row()!)
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Take a photo: Eat 3 meals a day' }))
+      expect(screen.getByText('Tue, Nov 10')).toBeInTheDocument()
+    })
   })
 
   it('the picture page: Save note takes over the big button once today’s photos are in, and saves', async () => {
@@ -239,7 +307,7 @@ describe('photos: the screens', () => {
     const list = within(screen.getByRole('list', { name: 'Photos by day' }))
     // The undated photo goes on today unless another day is picked, so today counts it for now.
     expect(list.getByText(/Tue, Nov 10/).parentElement).toHaveTextContent('2 photos · 2/3 so far')
-    expect(list.getByText(/Mon, Nov 9/).parentElement).toHaveTextContent('1 photo · stays missed')
+    expect(list.getByText(/Mon, Nov 9/).parentElement).toHaveTextContent('1 photo · 1/3 so far')
     expect(screen.getByText(/No date · 1 photo/)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Day for photos with no date'), { target: { value: '2026-11-08' } })
     expect(list.getByText(/Tue, Nov 10/).parentElement).toHaveTextContent('1 photo · 1/3 so far')
@@ -249,13 +317,13 @@ describe('photos: the screens', () => {
   })
 
   it('Analysis: a grid of day collages; a missed day with photos shows its count in orange', async () => {
-    await store.addPhotos('meals-pic', [shot('2026-11-09'), shot('2026-11-09')], TODAY) // late, so 9 Nov stays missed
+    await store.addPhotos('meals-pic', [shot('2026-11-08'), shot('2026-11-08')], TODAY) // late, so 8 Nov stays missed
     await store.addPhotos('meals-pic', [shot(), shot(), shot()], TODAY)
     window.history.replaceState(null, '', '/')
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: /^Eat 3 meals a day Day/ }))
     expect(screen.getByText('5 photos over 2 days')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Mon, Nov 9, 2 photos, missed' })).toHaveTextContent('Nov 9 · 0/3')
+    expect(screen.getByRole('button', { name: 'Sun, Nov 8, 2 photos, missed' })).toHaveTextContent('Nov 8 · 0/3')
     fireEvent.click(screen.getByRole('button', { name: 'Tue, Nov 10, 3 photos' }))
     expect(screen.getByText('Done · 3/3')).toBeInTheDocument()
     // Delete asks once, then deletes; the day recounts.

@@ -134,23 +134,31 @@ export default function App() {
   }
   /**
    * Picture habits: photos in. From the camera they go on today. From the library each goes on the day it
-   * was taken, after the review sheet shows what that does to each day.
+   * was taken, after the review sheet shows what that does to each day. On yesterday's page (the grace
+   * period) both go on yesterday instead, unless the photo is from an older day.
    */
-  const addPhotos = async (id: string, files: File[], mode: 'camera' | 'library', ret: Screen) => {
+  const addPhotos = async (id: string, files: File[], mode: 'camera' | 'library', ret: Screen, yesterday: DateKey | null = null) => {
     const { ok, failed } = await prepare(files)
     if (failed) store.notify(`Couldn’t read ${failed === 1 ? 'one photo' : `${failed} photos`}. Try a JPEG or a photo from the camera.`)
     if (ok.length === 0) return
     if (mode === 'library') {
-      return go({ screen: 'review', selectedId: id, review: ok.map((p) => ({ ...p, day: photoDay(p.takenAt, today) })), photoReturn: ret === 'analysis' ? 'analysis' : 'log' })
+      const dayFor = (takenAt: string | null) => {
+        const day = photoDay(takenAt, today)
+        return yesterday && day === today ? yesterday : day
+      }
+      return go({ screen: 'review', selectedId: id, review: ok.map((p) => ({ ...p, day: dayFor(p.takenAt) })), photoReturn: ret === 'analysis' ? 'analysis' : 'log' })
     }
-    await savePhotos(id, ok.map((p) => ({ ...p, day: today, source: 'camera' as const })), ret)
+    await savePhotos(id, ok.map((p) => ({ ...p, day: yesterday ?? today, source: 'camera' as const })), ret, yesterday)
   }
-  const savePhotos = async (id: string, photos: NewPhoto[], ret: Screen) => {
-    const result = await store.addPhotos(id, photos, today)
+  const savePhotos = async (id: string, photos: NewPhoto[], ret: Screen, yesterday: DateKey | null = null) => {
+    // Read now, not when the page opened: midnight can pass while the photo is being taken.
+    const now = currentDay()
+    const result = await store.addPhotos(id, photos, now)
     if (!result) return
+    if (yesterday && yesterday !== addDays(now, -1)) store.notify('It’s past midnight, so the photo is kept but that day doesn’t count.')
     if (result.skipped) store.notify(`${result.skipped === 1 ? 'That photo was' : `${result.skipped} photos were`} already added, so skipped.`)
     if (result.added) haptic(result.celebrate ? 'celebrate' : 'yes')
-    go({ screen: result.celebrate ? 'celebrate' : ret, selectedId: id, flash: result.added ? { id, text: result.flash } : nav.flash, review: null })
+    go({ screen: result.celebrate ? 'celebrate' : ret, selectedId: id, flash: result.added && !yesterday ? { id, text: result.flash } : nav.flash, review: null })
   }
 
   const writeLog = (id: string, done: boolean, note: string, value: number | null, ret: 'home' | 'analysis') => {
@@ -237,23 +245,26 @@ export default function App() {
       const log = sel!.ex.logs[today]
       if (sel!.picture) {
         const id = sel!.ex.id
+        const yesterday = nav.logYesterday ?? null
+        const day = yesterday ?? today
         return (
           <div className="app">
             <PhotoLog
-              key={id}
-              a={sel!}
-              today={today}
-              initialNote={log?.note ?? ''}
-              onPhotos={(files, mode) => addPhotos(id, files, mode, 'log')}
-              onOpenPhoto={() => go({ screen: 'photoday', photoDay: today, photoReturn: 'log' })}
-              onNote={(note) => store.saveNote(id, note, today)}
+              key={`${id}-${day}`}
+              a={yesterday ? analyze(sel!.ex, yesterday) : sel!}
+              today={day}
+              yesterday={!!yesterday}
+              initialNote={sel!.ex.logs[day]?.note ?? ''}
+              onPhotos={(files, mode) => addPhotos(id, files, mode, 'log', yesterday)}
+              onOpenPhoto={() => go({ screen: 'photoday', photoDay: day, photoReturn: 'log' })}
+              onNote={(note) => store.saveNote(id, note, day)}
               onBack={(note) => {
-                store.saveNote(id, note, today)
+                store.saveNote(id, note, day)
                 go({ screen: nav.logReturn })
               }}
               onSave={(note) => {
                 haptic('yes')
-                store.saveNote(id, note, today)
+                store.saveNote(id, note, day)
                 go({ screen: nav.logReturn })
               }}
             />
@@ -307,7 +318,6 @@ export default function App() {
             onBack={goHome}
             onLog={() => openLog(sel!.ex.id, 'analysis')}
             onDecide={() => openDecide(sel!.ex.id)}
-            onExport={() => shareFile(exportFileName(today), store.exportJson())}
             onEdit={() => go({ screen: 'edit' })}
             onOpenDay={(day) => go({ screen: 'photoday', photoDay: day, photoReturn: 'analysis' })}
             today={today}
@@ -346,7 +356,7 @@ export default function App() {
             today={today}
             onBack={() => go({ screen: nav.photoReturn })}
             onDelete={(photoId) => store.deletePhoto(id, photoId)}
-            onCamera={() => go({ screen: 'log', logReturn: nav.photoReturn === 'analysis' ? 'analysis' : nav.logReturn })}
+            onCamera={() => go({ screen: 'log', logReturn: nav.photoReturn === 'analysis' ? 'analysis' : nav.logReturn, logYesterday: nav.photoDay && nav.photoDay !== today ? nav.photoDay : null })}
           />
         </div>
       )
@@ -359,9 +369,10 @@ export default function App() {
             key={id}
             a={sel!}
             today={today}
+            startDay={nav.logYesterday ?? today}
             picked={nav.review ?? []}
             onCancel={() => go({ screen: nav.photoReturn, review: null })}
-            onSave={(photos) => void savePhotos(id, photos.map((p) => ({ ...p, source: 'upload' as const })), nav.photoReturn)}
+            onSave={(photos) => void savePhotos(id, photos.map((p) => ({ ...p, source: 'upload' as const })), nav.photoReturn, nav.logYesterday)}
           />
         </div>
       )
@@ -403,6 +414,7 @@ export default function App() {
             onEdit={(id) => openLog(id, 'home')}
             onDecide={openDecide}
             onCreate={() => go({ screen: 'create' })}
+            onExport={() => shareFile(exportFileName(today), store.exportJson())}
             onYesterday={(id, done) => openLog(id, 'home', done, addDays(today, -1))}
           />
         </div>

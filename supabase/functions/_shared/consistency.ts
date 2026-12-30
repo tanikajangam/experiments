@@ -215,15 +215,15 @@ export function occasions(ex: Experiment, today: DateKey): DateKey[] {
 }
 
 /**
- * The grace period: until the end of the next day, a check-in habit's yesterday can be logged if it was a scheduled day of
- * the trial and was left blank. Only a blank day: a logged "no" never becomes yes, and nothing older
- * than yesterday can be touched. Picture habits are left out (a photo counts only on its own day).
+ * The grace period: until the end of the next day, yesterday can be logged if it was a scheduled day of
+ * the trial and was left blank (a picture habit: still short of its photos). Only a blank day: a logged
+ * "no" never becomes yes, and nothing older than yesterday can be touched.
  * Returns yesterday's date when it can be logged, else null.
  */
 export function canLogYesterday(ex: Experiment, today: DateKey): DateKey | null {
-  if (ex.tracking === 'picture' || ex.decision) return null
+  if (ex.decision) return null
   const y = addDays(today, -1)
-  if (y < ex.startDate || y > lastDay(ex) || !isDue(ex, y) || ex.logs[y]) return null
+  if (y < ex.startDate || y > lastDay(ex) || !isDue(ex, y) || dayLog(ex, y)) return null
   return y
 }
 
@@ -255,11 +255,12 @@ export function photosOn(ex: Experiment, day: DateKey): number {
 }
 
 /**
- * Picture habits: photos that count toward a day. Only those taken that day and added to the app on
- * that same day, because the day closes at midnight and a late photo never rewrites the record.
+ * Picture habits: photos that count toward a day. Those added to the app that day or the next (the grace
+ * period, as for check-ins). One added later is kept with its day but never rewrites the record.
  */
 export function photosCounted(ex: Experiment, day: DateKey): number {
-  return (ex.photos ?? []).filter((p) => p.day === day && p.addedOn === day).length
+  const next = addDays(day, 1)
+  return (ex.photos ?? []).filter((p) => p.day === day && (p.addedOn === day || p.addedOn === next)).length
 }
 
 export function photoTarget(ex: Experiment): number {
@@ -273,7 +274,10 @@ export function photoTarget(ex: Experiment): number {
  */
 export function dayLog(ex: Experiment, day: DateKey): DayLog | undefined {
   if (ex.tracking !== 'picture') return ex.logs[day]
-  return photosCounted(ex, day) >= photoTarget(ex) ? { done: true, note: ex.logs[day]?.note ?? '' } : undefined
+  if (photosCounted(ex, day) < photoTarget(ex)) return undefined
+  // Done only thanks to photos added the next day: marked, like a check-in logged the next day.
+  const onTheDay = (ex.photos ?? []).filter((p) => p.day === day && p.addedOn === day).length
+  return { done: true, note: ex.logs[day]?.note ?? '', ...(onTheDay < photoTarget(ex) ? { late: true } : {}) }
 }
 
 /**
@@ -717,7 +721,7 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
       day: o.day,
       result: o.status === 'done' ? 'done' : 'missed',
       text: ex.logs[o.day].note ?? '',
-      ...(ex.logs[o.day].late ? { late: true } : {}),
+      ...(dayLog(ex, o.day)?.late ? { late: true } : {}),
       ...(ex.tracking === 'metric' ? { value: ex.logs[o.day].value ?? null } : {}),
       ...(typeof ex.logs[o.day].target === 'number' ? { target: ex.logs[o.day].target } : {}),
     }))
@@ -759,7 +763,7 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
             : '',
     best,
     doneTotal,
-    lateTotal: resolved.filter((o) => ex.logs[o.day]?.late).length,
+    lateTotal: resolved.filter((o) => dayLog(ex, o.day)?.late).length,
     dueTotal: resolved.length,
     overallPct: resolved.length ? `${Math.round((100 * doneTotal) / resolved.length)}%` : '—',
     trend,

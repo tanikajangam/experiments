@@ -50,7 +50,7 @@ A photo-tracked habit has a photo target per day, set on the New Experiment scre
 Rules that follow from the decisions:
 
 - The day closes at midnight, phone local time. A photo taken at 11:50 pm counts for that day; one taken at 12:10 am counts for the next.
-- Only photos taken on the day count toward it, so a photo from the camera roll with yesterday's timestamp goes to yesterday. If yesterday is already a miss, it stays a miss (see Edge cases for the one grey area).
+- Only photos taken on the day count toward it, so a photo from the camera roll with yesterday's timestamp goes to yesterday. It counts there until midnight today (since Dec 30); an older day stays a miss.
 - A day with more photos than the target is simply done; extras are kept and shown.
 - Deleting a photo recounts the day. Deleting below the target on a past day turns it back into a miss.
 - The sliding average, tiers, streaks and the trend chart do not change. They read done/missed per scheduled day, and photo days resolve to the same two states.
@@ -98,7 +98,7 @@ The Analysis header gets one line of totals: "41 photos over 14 days". Nothing e
 
 | Case | What happens | Why |
 | --- | --- | --- |
-| Photo taken yesterday, uploaded today, yesterday is a miss | Stored under yesterday; yesterday stays a miss. The review sheet says so before saving. | Your decision: late photos never rewrite the record. |
+| Photo of yesterday, added today | Counts for yesterday until midnight, marked "logged next day". Older days stay a miss. The review sheet says so before saving. | Your decision, Dec 30: the same grace period as check-ins. |
 | Photo taken yesterday, uploaded today, yesterday was still pending | Cannot happen. A day that passes without its target is a miss at midnight. | Pending only ever means today. |
 | Photo taken today in the camera app, uploaded tonight | Counts for today. | Same day, same rule as the in-app camera. |
 | Timestamp missing or clearly wrong (a screenshot, a forwarded image) | Listed under "No date" on the review sheet; user picks a day, today by default. | A guessed date is worse than asking. |

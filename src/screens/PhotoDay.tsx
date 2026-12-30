@@ -2,7 +2,7 @@
 // strip you swipe, the status, the note, and the camera if it's today. Each photo has a visible delete
 // button (iOS uses long-press on images for its own menu), which asks once before deleting.
 import { useState } from 'react'
-import { addDays, analyze, formatDayLong, isDue, photosCounted, type Analysis, type DateKey } from '../lib/consistency.ts'
+import { addDays, analyze, canLogYesterday, formatDayLong, isDue, photosCounted, type Analysis, type DateKey } from '../lib/consistency.ts'
 import { PhotoImg, photosFor } from '../photos.tsx'
 import type { StoredPhoto } from '../store.ts'
 import { BackIcon, C, CameraIcon, TrashIcon, eyebrow, primaryButton, roundIconButton, screenRoot, stickyBar } from '../ui.tsx'
@@ -60,7 +60,7 @@ export function PhotoDay({ a, day, today, onBack, onDelete, onCamera }: Props) {
                 <figcaption style={{ position: 'absolute', left: 12, bottom: 12, padding: '4px 10px', borderRadius: 999, background: 'rgba(43, 42, 38, 0.6)', color: '#FFFFFF', fontSize: 12 }}>
                   {i + 1}/{photos.length}
                   {p.takenAt ? ` · ${p.takenAt.slice(11, 16)}` : ''}
-                  {p.addedOn !== p.day ? ' · added later' : ''}
+                  {p.addedOn === p.day ? '' : p.addedOn === addDays(p.day, 1) ? ' · added next day' : ' · added later'}
                 </figcaption>
                 {!locked && (
                   <button
@@ -106,7 +106,7 @@ export function PhotoDay({ a, day, today, onBack, onDelete, onCamera }: Props) {
         )}
       </div>
 
-      {day === today && !locked && (
+      {(day === today || canLogYesterday(a.ex, today) === day) && !locked && (
         <div style={stickyBar}>
           <button type="button" onClick={onCamera} style={{ ...primaryButton, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
             <CameraIcon />

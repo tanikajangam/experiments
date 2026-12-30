@@ -11,8 +11,11 @@ import { VoiceButton, useAfterVoice, useVoice, voiceStatus } from '../voice.tsx'
 import { PHASE_PROMPTS } from './Log.tsx'
 
 interface Props {
+  /** As of the day being logged. */
   a: Analysis
+  /** The day being logged: today, or yesterday in the grace period. */
   today: DateKey
+  yesterday?: boolean
   initialNote: string
   /** Adds photos; resolves when they're saved on the phone. */
   onPhotos: (files: File[], mode: 'camera' | 'library') => Promise<void>
@@ -24,7 +27,7 @@ interface Props {
   onNote: (note: string) => void
 }
 
-export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack, onSave, onNote }: Props) {
+export function PhotoLog({ a, today, yesterday = false, initialNote, onPhotos, onOpenPhoto, onBack, onSave, onNote }: Props) {
   const [note, setNote] = useState(initialNote)
   const [busy, setBusy] = useState(false)
   const todays = photosFor(a.ex.photos as StoredPhoto[] | undefined, today)
@@ -68,17 +71,20 @@ export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack,
             Day {a.dayNum}/65 · {a.phase}
           </span>
           <h1 style={{ margin: 0, fontSize: 32, fontWeight: 500, lineHeight: 1.15, color: C.ink, textWrap: 'balance' }}>{a.title}</h1>
-          <span style={{ fontSize: 14, color: C.ink2 }}>{formatDay(today)}</span>
+          <span style={{ fontSize: 14, color: C.ink2 }}>
+            {formatDay(today)}
+            {yesterday ? ' · yesterday' : ''}
+          </span>
           {a.ex.where && <span style={{ fontSize: 15, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{a.ex.where}</span>}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
-          <span role="status" aria-label={`${a.photosToday} of ${a.photoTarget} photos today`} style={{ fontSize: 56, lineHeight: 1, color: a.loggedToday ? C.green : C.ink, ...serif }}>
+          <span role="status" aria-label={`${a.photosToday} of ${a.photoTarget} photos ${yesterday ? 'yesterday' : 'today'}`} style={{ fontSize: 56, lineHeight: 1, color: a.loggedToday ? C.green : C.ink, ...serif }}>
             {a.photosToday}
             <span style={{ fontSize: 28, color: C.ink2 }}>/{a.photoTarget}</span>
           </span>
           <span style={{ fontSize: 18, fontWeight: 500, color: a.loggedToday ? C.greenText : a.dueToday ? C.ink : C.ink2 }}>
-            {!a.dueToday ? 'Not scheduled today' : a.loggedToday ? 'Done for today' : `${left} more ${left === 1 ? 'photo' : 'photos'} to take`}
+            {!a.dueToday ? 'Not scheduled today' : a.loggedToday ? (yesterday ? 'Done for yesterday' : 'Done for today') : `${left} more ${left === 1 ? 'photo' : 'photos'} to take`}
           </span>
         </div>
 
@@ -116,7 +122,7 @@ export function PhotoLog({ a, today, initialNote, onPhotos, onOpenPhoto, onBack,
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {/* The question is the label, not a placeholder, so it stays while taking the photos and typing. */}
           <label htmlFor="photo-note" style={{ fontSize: 18, fontWeight: 500, lineHeight: 1.3 }}>
-            {PHASE_PROMPTS[a.phase]}
+            {yesterday ? PHASE_PROMPTS[a.phase].replace('today', 'yesterday') : PHASE_PROMPTS[a.phase]}
           </label>
           <div style={{ position: 'relative' }}>
             <textarea

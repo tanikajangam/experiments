@@ -1,6 +1,6 @@
 // Home: Ready to decide, Today, the four tiers, Decided, and the New Experiment bar with the bell.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { TIERS, addDays, analyze, canLogYesterday, formatDay, formatDayLong, groupByTime, targetText, type Analysis, type DateKey, type Segment } from '../lib/consistency.ts'
+import { TIERS, addDays, analyze, canLogYesterday, formatDay, formatDayLong, groupByTime, photosCounted, targetText, type Analysis, type DateKey, type Segment } from '../lib/consistency.ts'
 import { format12, toMinutes } from '../lib/dial.ts'
 import { useStore } from '../store.ts'
 import { BellIcon, C, CameraIcon, CheckIcon, CrossIcon, PlusIcon, ease, eyebrow, haptic, screenRoot, sectionHeading, serif, TOP_HEADING } from '../ui.tsx'
@@ -38,8 +38,9 @@ interface Props {
   onEdit: (id: string) => void
   onDecide: (id: string) => void
   onCreate: () => void
-  /** Opens the Log screen for yesterday. */
-  onYesterday?: (id: string, done: boolean) => void
+  onExport: () => void
+  /** Opens the Log screen for yesterday, or the picture page (no answer to pick there: null). */
+  onYesterday?: (id: string, done: boolean | null) => void
 }
 
 const addDaysBack = (day: DateKey) => addDays(day, -1)
@@ -63,7 +64,7 @@ const emptyLine: CSSProperties = { margin: 0, fontSize: 16, fontStyle: 'italic',
 const todayCard: CSSProperties = { display: 'flex', flexDirection: 'column', background: C.card, borderRadius: 16, overflow: 'hidden' }
 const section: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 10 }
 
-export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit, onDecide, onCreate, onYesterday }: Props) {
+export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit, onDecide, onCreate, onExport, onYesterday }: Props) {
   const { experiments, reminder } = useStore()
   const analyzed = experiments.map((ex) => analyze(ex, today))
 
@@ -160,14 +161,25 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit
                 <div key={a.ex.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px 10px 14px', borderTop: i === 0 ? 0 : `1px solid ${C.ground}` }}>
                   <div style={{ flex: 1, minWidth: 0, minHeight: 44, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
                     <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{a.title}</span>
-                    <span style={{ fontSize: 12, color: C.ink2 }}>{formatDay(addDaysBack(today))}</span>
+                    <span style={{ fontSize: 12, color: C.ink2 }}>
+                      {formatDay(addDaysBack(today))}
+                      {a.picture ? ` · ${photosCounted(a.ex, addDaysBack(today))}/${a.photoTarget} photos` : ''}
+                    </span>
                   </div>
-                  <button onClick={() => onYesterday!(a.ex.id, false)} aria-label={`Didn’t do it yesterday: ${a.title}`} style={roundButton(false)}>
-                    <CrossIcon />
-                  </button>
-                  <button onClick={() => onYesterday!(a.ex.id, true)} aria-label={`Did it yesterday: ${a.title}`} style={roundButton(true)}>
-                    <CheckIcon />
-                  </button>
+                  {a.picture ? (
+                    <button onClick={() => onYesterday!(a.ex.id, null)} aria-label={`Add yesterday’s photo: ${a.title}`} style={roundButton(true)}>
+                      <CameraIcon size={20} />
+                    </button>
+                  ) : (
+                    <>
+                      <button onClick={() => onYesterday!(a.ex.id, false)} aria-label={`Didn’t do it yesterday: ${a.title}`} style={roundButton(false)}>
+                        <CrossIcon />
+                      </button>
+                      <button onClick={() => onYesterday!(a.ex.id, true)} aria-label={`Did it yesterday: ${a.title}`} style={roundButton(true)}>
+                        <CheckIcon />
+                      </button>
+                    </>
+                  )}
                 </div>
               ))}
             </div>
@@ -292,6 +304,15 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit
             ))}
           </section>
         )}
+
+        {/* Not in the prototype (step 8, see CLAUDE.md): a copy of everything, as a file to keep. */}
+        <button
+          type="button"
+          onClick={onExport}
+          style={{ alignSelf: 'center', minHeight: 44, padding: '0 20px', borderRadius: 999, border: `1.5px solid ${C.rule}`, background: 'transparent', color: C.ink2, fontSize: 14, cursor: 'pointer' }}
+        >
+          Export all my data
+        </button>
       </div>
 
       <div style={{ position: 'sticky', bottom: 0, padding: '12px 24px max(24px, env(safe-area-inset-bottom))', background: C.ground }}>

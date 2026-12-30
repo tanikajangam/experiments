@@ -333,10 +333,20 @@ describe('picture habits: the photos are the log', () => {
     expect(analyze(pic(n(today, 4)), today)).toMatchObject({ loggedToday: true, dueNow: false, todayResult: 'Yes' })
   })
 
-  it('no backfill: photos taken on a past day but added later never make it done', () => {
-    const ex = pic(n('2026-11-09', 3, today))
-    expect(status(ex, '2026-11-09', today)).toBe('missed')
-    expect(photosOn(ex, '2026-11-09')).toBe(3) // still shown with that day
+  it('no backfill: photos added two or more days later never make a day done', () => {
+    const ex = pic(n('2026-11-08', 3, today))
+    expect(status(ex, '2026-11-08', today)).toBe('missed')
+    expect(photosOn(ex, '2026-11-08')).toBe(3) // still shown with that day
+  })
+
+  it('grace period: photos added the next day count, and the day is marked late', () => {
+    const topUp = pic([...n('2026-11-09', 2), ...n('2026-11-09', 1, today)])
+    expect(status(topUp, '2026-11-09', today)).toBe('done')
+    expect(analyze(topUp, today).lateTotal).toBe(1)
+    // Already done on the day itself: an extra photo the next day doesn't make it late.
+    expect(analyze(pic([...n('2026-11-09', 3), ...n('2026-11-09', 1, today)]), today).lateTotal).toBe(0)
+    // Still short after the grace photos: a miss.
+    expect(status(pic(n('2026-11-09', 2, today)), '2026-11-09', today)).toBe('missed')
   })
 
   it('a photo taken in the camera app today and added tonight counts for today', () => {

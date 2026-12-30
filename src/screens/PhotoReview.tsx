@@ -2,7 +2,7 @@
 // grouped by the day each was taken, and what will happen to that day, before anything is saved. Photos
 // with no date are listed under "No date" with a day to pick (today by default).
 import { useMemo, useState } from 'react'
-import { addDays, analyze, formatDay, isDue, lastDay, photosCounted, type Analysis, type DateKey } from '../lib/consistency.ts'
+import { addDays, analyze, canLogYesterday, formatDay, isDue, lastDay, photosCounted, type Analysis, type DateKey } from '../lib/consistency.ts'
 import type { ProcessedPhoto } from '../lib/image.ts'
 import { BackIcon, C, primaryButton, roundIconButton, screenRoot, stickyBar, TOP } from '../ui.tsx'
 
@@ -14,6 +14,8 @@ export interface PickedPhoto extends ProcessedPhoto {
 interface Props {
   a: Analysis
   today: DateKey
+  /** Where photos with no date go unless another day is picked: today, or yesterday from its own page. */
+  startDay?: DateKey
   picked: PickedPhoto[]
   onCancel: () => void
   onSave: (photos: (ProcessedPhoto & { day: DateKey })[]) => void
@@ -25,17 +27,18 @@ export function dayOutcome(a: Analysis, day: DateKey, adding: number, today: Dat
   if (day < ex.startDate) return { text: 'before day 1, kept but not counted', tone: 'plain' }
   if (day > lastDay(ex)) return { text: 'after day 65, kept but not counted', tone: 'plain' }
   if (!isDue(ex, day)) return { text: 'not a scheduled day, kept but not counted', tone: 'plain' }
-  if (day === today) {
-    const total = photosCounted(ex, today) + adding
+  // Today, or yesterday while it can still be logged (the grace period).
+  if (day === today || canLogYesterday(ex, today) === day) {
+    const total = photosCounted(ex, day) + adding
     return total >= a.photoTarget ? { text: 'done', tone: 'done' } : { text: `${total}/${a.photoTarget} so far`, tone: 'plain' }
   }
-  // A past day was settled at midnight: late photos are kept with it but never change it.
+  // An older day is settled: late photos are kept with it but never change it.
   const past = analyze(ex, addDays(day, 1)).resolved.find((o) => o.day === day)
   return past?.status === 'done' ? { text: 'already done', tone: 'done' } : { text: 'stays missed', tone: 'miss' }
 }
 
-export function PhotoReview({ a, today, picked, onCancel, onSave }: Props) {
-  const [noDateDay, setNoDateDay] = useState(today)
+export function PhotoReview({ a, today, startDay = today, picked, onCancel, onSave }: Props) {
+  const [noDateDay, setNoDateDay] = useState(startDay)
   const existing = useMemo(() => new Set((a.ex.photos ?? []).map((p) => (p as { sha256?: string }).sha256)), [a.ex.photos])
 
   // Same photo twice (already added, or picked twice): skipped.
@@ -74,7 +77,7 @@ export function PhotoReview({ a, today, picked, onCancel, onSave }: Props) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <h1 style={{ margin: 0, fontSize: 28, fontWeight: 500, lineHeight: 1.2 }}>Add {fresh.length === 1 ? '1 photo' : `${fresh.length} photos`}</h1>
           <span style={{ fontSize: 14, lineHeight: 1.45, color: C.ink2 }}>
-            Each photo goes on the day it was taken. A photo for a past day is kept with it, but never turns a miss into done.
+            Each photo goes on the day it was taken. Yesterday’s still count until midnight. Older ones are kept, but never turn a miss into done.
           </span>
         </div>
 

@@ -28,10 +28,10 @@ describe('export', () => {
     expect(exportFileName(TODAY)).toBe('experiments-2026-11-10.json')
   })
 
-  it('the button on Analysis hands the file to the share sheet (Save to Files on iPhone)', async () => {
+  it('the button at the bottom of Home hands the file to the share sheet (Save to Files on iPhone)', async () => {
     const share = vi.fn(async () => {})
     Object.assign(navigator, { share, canShare: () => true })
-    window.history.replaceState(null, '', '/?screen=analysis')
+    window.history.replaceState(null, '', '/?screen=home')
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Export all my data' }))
     expect(share).toHaveBeenCalledTimes(1)
@@ -39,6 +39,12 @@ describe('export', () => {
     expect(file.name).toBe('experiments-2026-11-10.json')
     const data = JSON.parse(await file.text())
     expect(data.experiments.map((e: { title: string }) => e.title)).toContain('Gym session')
+  })
+
+  it('is not on Analysis any more: it was on every one of them', () => {
+    window.history.replaceState(null, '', '/?screen=analysis')
+    render(<App />)
+    expect(screen.queryByRole('button', { name: 'Export all my data' })).toBeNull()
   })
 })
 

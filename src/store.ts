@@ -766,15 +766,15 @@ export const store = {
   },
 
   /** Picture habits: today's note. The photos decide done or missed; the note rides along. */
-  saveNote(id: string, note: string, today: DateKey) {
+  saveNote(id: string, note: string, day: DateKey) {
     const ex = find(id)
     if (!ex || ex.tracking !== 'picture' || ex.decision) return
-    const a = analyze(ex, today)
-    if (!a.dueToday || (ex.logs[today]?.note ?? '') === note.trim()) return
+    const a = analyze(ex, day)
+    if (!a.dueToday || (ex.logs[day]?.note ?? '') === note.trim()) return
     const done = a.loggedToday
-    const logs = { ...ex.logs, [today]: { done, note: note.trim() } }
+    const logs = { ...ex.logs, [day]: { done, note: note.trim() } }
     commit({ experiments: state.experiments.map((e) => (e.id === id ? { ...e, logs } : e)) }, () => [
-      { kind: 'log', row: logToRow(id, today, done, note) },
+      { kind: 'log', row: logToRow(id, day, done, note) },
     ])
   },
 
