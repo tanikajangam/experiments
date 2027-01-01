@@ -89,6 +89,8 @@ export interface AppState {
   firstRun: boolean
   /** The database can store time of day and Ombre (migration 0005). Until then the app hides both. */
   newColumns: boolean
+  /** The database can store the day a log was made (migration 0006). Until then logs go without it. */
+  loggedOn: boolean
   /** The last attempt to reach the server failed. */
   offline: boolean
   /** Changes made on this phone that the server doesn't have yet. */
@@ -141,6 +143,8 @@ const keptValue = (ex: Experiment, day: DateKey, done: boolean, value: number | 
 }
 /** A log's target for the server: null clears it, undefined leaves it out while the column isn't there. */
 const sentTarget = (target: number | null | undefined) => (state.newColumns ? (target ?? null) : undefined)
+/** The day a log is made, for the server: left out while the column isn't there, or the write would be refused. */
+const sentLoggedOn = (today: DateKey) => (state.loggedOn ? today : undefined)
 
 export const sameDays = (a: Weekday[], b: Weekday[]) => [...a].sort().join(',') === [...b].sort().join(',')
 
@@ -153,7 +157,7 @@ export function currentDay(now: Date = new Date()): DateKey {
   return localDateKey(now, deviceTimeZone())
 }
 
-const INITIAL: AppState = { status: 'loading', experiments: [], reminder: DEFAULT_REMINDER, firstRun: false, newColumns: false, offline: false, pending: 0, problem: null }
+const INITIAL: AppState = { status: 'loading', experiments: [], reminder: DEFAULT_REMINDER, firstRun: false, newColumns: false, loggedOn: false, offline: false, pending: 0, problem: null }
 
 let state: AppState = INITIAL
 const listeners = new Set<() => void>()
@@ -253,7 +257,7 @@ function find(id: string): StoredExperiment | undefined {
 
 function persist() {
   if (mode !== 'live' || !cache || !userId) return
-  void cache.write({ userId, experiments: state.experiments, reminder: state.reminder, newColumns: state.newColumns, queue })
+  void cache.write({ userId, experiments: state.experiments, reminder: state.reminder, newColumns: state.newColumns, loggedOn: state.loggedOn, queue })
 }
 
 /** Apply a local change, then queue its server writes (live mode only). */
@@ -418,6 +422,7 @@ function sync(): Promise<void> {
       experiments: loaded.experiments.map((r) => experimentFromRow(r, deviceTimeZone())),
       reminder: reminderFromProfile(loaded.profile),
       newColumns: loaded.newColumns ?? false,
+      loggedOn: loaded.loggedOn ?? false,
     })
     persist()
     // The profile's timezone sets when the server's day ends (for reminders). Keep it on this device's.
@@ -448,7 +453,7 @@ export const store = {
     userId = null
     setQueue([])
     version++
-    set({ ...INITIAL, status: 'ready', newColumns: true, ...next })
+    set({ ...INITIAL, status: 'ready', newColumns: true, loggedOn: true, ...next })
   },
 
   /** The build has no Supabase settings. */
@@ -485,7 +490,7 @@ export const store = {
     if (snap) {
       userId = snap.userId
       setQueue(snap.queue)
-      set({ status: 'ready', experiments: snap.experiments, reminder: snap.reminder, newColumns: snap.newColumns ?? false })
+      set({ status: 'ready', experiments: snap.experiments, reminder: snap.reminder, newColumns: snap.newColumns ?? false, loggedOn: snap.loggedOn ?? false })
     }
     const s = await b.session()
     if (s.kind === 'none') return signedOut()
@@ -576,7 +581,7 @@ export const store = {
     if (!before.dueToday || before.complete) return null
     const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [today]: { done, note, ...keptValue(ex, today, done, value) } } }
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [
-      { kind: 'log', row: logToRow(id, today, done, note, after.logs[today].value, sentTarget(after.logs[today].target)) },
+      { kind: 'log', row: logToRow(id, today, done, note, after.logs[today].value, sentTarget(after.logs[today].target), sentLoggedOn(today)) },
     ])
     return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === today }
   },
@@ -595,7 +600,7 @@ export const store = {
     if (skipped && done) return null
     const before = analyze(ex, today)
     const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...(skipped ? { skipped } : {}), ...keptValue(ex, day, done, value) } } }
-    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, skipped ? SKIPPED : after.logs[day].value, sentTarget(after.logs[day].target)) }])
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, skipped ? SKIPPED : after.logs[day].value, sentTarget(after.logs[day].target), sentLoggedOn(today)) }])
     return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === day }
   },
 
