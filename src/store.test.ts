@@ -41,6 +41,36 @@ describe('store: logging', () => {
     expect(store.writeLog('stretch', true, '', TODAY)?.celebrate).toBe(true)
   })
 
+  it('day 65 not scheduled: a yes on the last scheduled day opens the celebration', () => {
+    // Mon and Thu, started Tue 8 Dec 2026: day 65 is Wed 10 Feb 2027, the last scheduled day Mon 8 Feb.
+    const habit = { id: 'monthu', title: 'Test', scheduleDays: [1, 4], startDate: '2026-12-08', logs: {} }
+    store.reset({ experiments: [habit], firstRun: false })
+    expect(store.writeLog('monthu', true, '', '2027-02-04')?.celebrate).toBe(false)
+    expect(store.writeLog('monthu', true, '', '2027-02-08')?.celebrate).toBe(true)
+    expect(analyze(exp('monthu'), '2027-02-08').readyToDecide).toBe(true)
+    // A no ends the trial without the celebration.
+    store.reset({ experiments: [habit], firstRun: false })
+    expect(store.writeLog('monthu', false, '', '2027-02-08')?.celebrate).toBe(false)
+    expect(analyze(exp('monthu'), '2027-02-08').readyToDecide).toBe(true)
+  })
+
+  it('day 65 not scheduled: the last scheduled day left blank can be logged the next day, and a yes celebrates', () => {
+    const habit = { id: 'monthu', title: 'Test', scheduleDays: [1, 4], startDate: '2026-12-08', logs: {} }
+    store.reset({ experiments: [habit], firstRun: false })
+    expect(store.logYesterday('monthu', '2027-02-08', true, '2027-02-09', 'Late')?.celebrate).toBe(true)
+    expect(analyze(exp('monthu'), '2027-02-09').readyToDecide).toBe(true)
+  })
+
+  it('day 65 not scheduled: once the trial has ended, new days do not reopen it', () => {
+    const habit = { id: 'monthu', title: 'Test', scheduleDays: [1, 4], startDate: '2026-12-08', logs: {} }
+    store.reset({ experiments: [habit], firstRun: false })
+    store.writeLog('monthu', true, '', '2027-02-08')
+    expect(store.editExperiment('monthu', { title: 'Renamed', days: [1, 3, 4], where: '', why: '', startOver: false }, '2027-02-08')).toBe('saved')
+    expect(exp('monthu').title).toBe('Renamed')
+    expect(exp('monthu').scheduleDays).toEqual([1, 4])
+    expect(analyze(exp('monthu'), '2027-02-09').readyToDecide).toBe(true)
+  })
+
   it('day 65: a wrong no can be changed to yes the same day, before the decision', () => {
     store.writeLog('stretch', false, 'Wrong tap', TODAY)
     expect(analyze(exp('stretch'), TODAY).readyToDecide).toBe(true)

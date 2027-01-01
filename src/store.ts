@@ -16,7 +16,7 @@ import {
   changeDays,
   changeRamp,
   newRamp,
-  lastDay,
+  lastScheduledDay,
   localDateKey,
   logFlash,
   targetOn,
@@ -573,8 +573,8 @@ export const store = {
   /**
    * Log today for one experiment. Only today can be logged, so a late log never turns a past
    * missed day into done. Returns the Home row text ("43% → 29%") and whether this was a yes
-   * on day 65 (which opens the celebration), or null if nothing was written. Day 65's own log
-   * can be changed that same day until the decision is made (`finalOpen`).
+   * on the last scheduled day (which opens the celebration), or null if nothing was written. That
+   * day's own log can be changed the same day until the decision is made (`finalOpen`).
    */
   writeLog(id: string, done: boolean, note: string, today: DateKey, value: number | null = null): { flash: string; celebrate: boolean } | null {
     const ex = find(id)
@@ -585,14 +585,14 @@ export const store = {
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [
       { kind: 'log', row: logToRow(id, today, done, note, after.logs[today].value, sentTarget(after.logs[today].target), sentLoggedOn(today)) },
     ])
-    // Changing a day-65 yes (its note, say) doesn't open the celebration a second time.
-    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === today && !ex.logs[today]?.done }
+    // Changing a last-day yes (its note, say) doesn't open the celebration a second time.
+    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastScheduledDay(ex) === today && !ex.logs[today]?.done }
   },
 
   /**
    * The grace period: log yesterday, any time today, if it was left blank. Marked as logged late.
    * `day` is the day the Log screen was opened for: if midnight has passed since, it's no longer
-   * yesterday and nothing is saved. Returns the Home row text and whether this was a yes on day 65
+   * yesterday and nothing is saved. Returns the Home row text and whether this was a yes on the last scheduled day
    * (which opens the celebration, as in writeLog), or null if that day can't be logged.
    */
   logYesterday(id: string, day: DateKey, done: boolean, today: DateKey, note = '', value: number | null = null): { flash: string; celebrate: boolean } | null {
@@ -604,7 +604,7 @@ export const store = {
     const before = analyze(ex, today)
     const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...(skipped ? { skipped } : {}), ...keptValue(ex, day, done, value) } } }
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, skipped ? SKIPPED : after.logs[day].value, sentTarget(after.logs[day].target), sentLoggedOn(today)) }])
-    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === day }
+    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastScheduledDay(ex) === day }
   },
 
   /**
@@ -627,7 +627,7 @@ export const store = {
     return true
   },
 
-  /** Remove today's log, while the trial is still running, or on day 65 until the decision. */
+  /** Remove today's log, while the trial is still running, or on the last scheduled day until the decision. */
   clearLog(id: string, today: DateKey) {
     const ex = find(id)
     if (!ex || !ex.logs[today]) return
@@ -703,7 +703,8 @@ export const store = {
       ...(edit.timeOfDay === undefined ? {} : { timeOfDay: edit.timeOfDay }),
       ...(restart
         ? { scheduleDays: [...edit.days], pastSchedules: [] }
-        : sameDays(edit.days, ex.scheduleDays)
+        : // A finished trial keeps its days: new ones could add a due day before day 65 and reopen it.
+          sameDays(edit.days, ex.scheduleDays) || analyze(ex, today).complete
           ? {}
           : changeDays(ex, edit.days, today)),
       ...(measure ? { tracking: 'metric' as const, measure } : {}),
@@ -736,7 +737,7 @@ export const store = {
    * Add photos to a picture habit. Each counts for the day it was taken, and only if added that same
    * day (so a late upload never rewrites a missed day). The same photo twice is skipped. Nothing can be
    * added once the decision is made. Returns how many were added and skipped, the Home row text, and
-   * whether this met the target on day 65 (which opens the celebration).
+   * whether this met the target on the last scheduled day (which opens the celebration).
    */
   async addPhotos(id: string, photos: NewPhoto[], today: DateKey): Promise<{ added: number; skipped: number; flash: string; celebrate: boolean } | null> {
     const ex = find(id)
@@ -769,7 +770,7 @@ export const store = {
       added: fresh.length,
       skipped: photos.length - fresh.length,
       flash: a.loggedToday && !before.loggedToday ? logFlash(before, a) : `${a.photosToday}/${a.photoTarget}`,
-      celebrate: !before.complete && a.complete && lastDay(current) === today && a.loggedToday,
+      celebrate: !before.complete && a.complete && lastScheduledDay(current) === today && a.loggedToday,
     }
   },
 

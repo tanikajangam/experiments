@@ -179,6 +179,19 @@ export function lastDay(ex: Experiment): DateKey {
   return addDays(ex.startDate, TRIAL_DAYS - 1)
 }
 
+/**
+ * The last scheduled day of the trial: the last day on or before day 65 that is due, by the schedule
+ * that applied then. Day 65 itself when it's a scheduled day (or when no day is). This is the day whose
+ * yes opens the celebration: a Mon and Thu habit whose day 65 is a Wednesday ends on the Monday.
+ */
+export function lastScheduledDay(ex: Experiment): DateKey {
+  const last = lastDay(ex)
+  for (let d = last; d >= ex.startDate; d = addDays(d, -1)) {
+    if (isDue(ex, d)) return d
+  }
+  return last
+}
+
 /** The days of the week that applied on `day`: an earlier schedule if it was still running, else today's. */
 export function scheduleOn(ex: Pick<Experiment, 'scheduleDays' | 'pastSchedules'>, day: DateKey): Weekday[] {
   return ex.pastSchedules?.find((p) => day <= p.until)?.days ?? ex.scheduleDays
@@ -638,13 +651,13 @@ export interface Analysis {
   /** Due today, not logged yet, trial still running. */
   dueNow: boolean
   notDue: boolean
-  /** Today is day 65 and it has not been logged. */
+  /** Today is the last scheduled day of the trial (day 65, or the last due day before it) and it has not been logged. */
   finalDay: boolean
   canEdit: boolean
   nextDue: DateKey | null
-  /** Day 65 has passed or has been logged. Tracking stops. */
+  /** Day 65 has passed, or the last scheduled day has been logged. Tracking stops. */
   complete: boolean
-  /** Today is day 65, it's logged and nothing is decided yet: that log can still be changed or cleared. */
+  /** Today is the last scheduled day, it's logged and nothing is decided yet: that log can still be changed or cleared. */
   finalOpen: boolean
   readyToDecide: boolean
   decided: boolean
@@ -694,7 +707,8 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
 
   const rawDay = daysBetween(ex.startDate, today) + 1
   const dayNum = Math.min(TRIAL_DAYS, rawDay)
-  const final = lastDay(ex)
+  // The trial is over once its last scheduled day is logged; left blank, it runs to the end of day 65.
+  const final = lastScheduledDay(ex)
   const complete = rawDay > TRIAL_DAYS || !!dayLog(ex, final)
   const finalDay = final === today && !complete
   const phase: Analysis['phase'] = complete
