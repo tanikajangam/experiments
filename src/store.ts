@@ -118,7 +118,7 @@ export interface NewExperiment {
   timeOfDay?: TimeOfDay | null
 }
 
-/** An edit to a running experiment. A check-in can become a Metric; nothing else about the tracking changes. */
+/** An edit to a running experiment. A check-in can become a Metric and back; a picture habit stays one. */
 export interface ExperimentEdit {
   title: string
   days: Weekday[]
@@ -126,6 +126,8 @@ export interface ExperimentEdit {
   why: string
   /** Start the 65 days again today. Otherwise every past day keeps its result, even when the days change. */
   startOver: boolean
+  /** 'check' turns a Metric or Ombre back into a check-in. Its numbers and measure stay saved. */
+  tracking?: 'check'
   /** Turns a check-in into a Metric, or rewords a Metric's measure (its answer type stays). */
   measure?: string
   /** A Metric's rising target (Ombre): numbers to set it, null to take it off, left out to keep it. */
@@ -133,9 +135,16 @@ export interface ExperimentEdit {
   timeOfDay?: TimeOfDay | null
 }
 
-/** The number to keep with a log, and an Ombre's target: only for a Metric habit, and only on a day it was done. */
+/**
+ * The number to keep with a log, and an Ombre's target: only for a Metric habit, and only on a day it was done.
+ * A check-in that used to be a Metric keeps the number a day already had.
+ */
 const keptValue = (ex: Experiment, day: DateKey, done: boolean, value: number | null) => {
-  if (ex.tracking !== 'metric' || !done || value === null) return {}
+  if (ex.tracking !== 'metric') {
+    const was = ex.logs[day]
+    return done && typeof was?.value === 'number' ? { value: was.value, ...(typeof was.target === 'number' ? { target: was.target } : {}) } : {}
+  }
+  if (!done || value === null) return {}
   const target = targetOn(ex, day)
   return { value, ...(target === null ? {} : { target }) }
 }
@@ -639,7 +648,7 @@ export const store = {
   },
 
   /**
-   * Change a running experiment's title, days, where or why, or turn a check-in into a Metric. All of it
+   * Change a running experiment's title, days, where or why, or turn a check-in into a Metric or back. All of it
    * keeps the history: after new days, past days are still judged by the days planned at the time
    * (changeDays). Starting over is a choice, and only moves day 1 to today: earlier logs and photos
    * stay saved but no longer count, today's log is kept, and it doesn't use one of the week's 3 starts.
@@ -650,9 +659,10 @@ export const store = {
     const title = edit.title.trim()
     if (!ex || ex.decision || !title || edit.days.length === 0) return null
     const restart = edit.startOver
-    const measure = ex.tracking === 'picture' ? '' : edit.measure?.trim()
+    const toCheck = edit.tracking === 'check' && ex.tracking === 'metric'
+    const measure = ex.tracking === 'picture' || toCheck ? '' : edit.measure?.trim()
     if (edit.ramp && !validRamp(edit.ramp)) return null
-    const metric = ex.tracking === 'metric' || !!measure
+    const metric = !toCheck && (ex.tracking === 'metric' || !!measure)
     // Starting over: the ramp starts over too, from the number given (or its first one).
     const ramp = !metric
       ? undefined
@@ -676,6 +686,8 @@ export const store = {
           ? {}
           : changeDays(ex, edit.days, today)),
       ...(measure ? { tracking: 'metric' as const, measure } : {}),
+      // The measure stays, so turning it back into a Metric brings the numbers back. A target needs a Metric.
+      ...(toCheck ? { tracking: 'check' as const, ramp: null } : {}),
       where: edit.where.trim(),
       why: edit.why.trim(),
       ...(restart ? { startDate: today, createdOn: ex.createdOn ?? ex.startDate } : {}),

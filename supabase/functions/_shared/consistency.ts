@@ -426,8 +426,9 @@ export function rampAt(ex: Experiment, day: DateKey): { target: number; left: nu
   return { target, left: r.every - (hits % r.every), next: next !== target ? next : null, hits, moved, from }
 }
 
-/** Ombre: the target for a day. Once logged, it is the one saved with the log. */
+/** Ombre: the target for a day. Once logged, it is the one saved with the log. A check-in has none, even if it was an Ombre. */
 export function targetOn(ex: Experiment, day: DateKey): number | null {
+  if (ex.tracking !== 'metric') return null
   return ex.logs[day]?.target ?? rampAt(ex, day)?.target ?? null
 }
 

@@ -1,5 +1,5 @@
 // Edit a running experiment (not in the prototype, see CLAUDE.md): loosen or reword the rule when it
-// isn't working, change the days, turn a check-in into a Metric, start over, or remove it. Styled like New Experiment.
+// isn't working, change the days, turn a check-in into a Metric or back, start over, or remove it. Styled like New Experiment.
 import { useState } from 'react'
 import { goesDown, lastDay, newDaysStart, validRamp, type Analysis, type DateKey, type RampDraft, type TimeOfDay } from '../lib/consistency.ts'
 import { sameDays, useStore, type ExperimentEdit } from '../store.ts'
@@ -40,17 +40,18 @@ export function Edit({ a, today, onBack, onSave, onRemove }: Props) {
   const daysChanged = !sameDays(days, ex.scheduleDays)
   const measureChanged = metric && (!a.metric || measure.trim() !== ex.measure)
   const rampChanged = (tracking === 'ombre') !== !!ex.ramp || (tracking === 'ombre' && !sameRamp)
-  const changed = measureChanged || rampChanged || time !== (ex.timeOfDay ?? null) || title.trim() !== ex.title || daysChanged || where.trim() !== (ex.where ?? '') || why.trim() !== (ex.why ?? '')
+  const toCheck = !metric && a.metric
+  const changed = toCheck || measureChanged || rampChanged || time !== (ex.timeOfDay ?? null) || title.trim() !== ex.title || daysChanged || where.trim() !== (ex.where ?? '') || why.trim() !== (ex.why ?? '')
   const valid = title.trim().length > 0 && days.length > 0 && (!metric || measure.trim().length > 0) && (tracking !== 'ombre' || (validRamp(ramp) && stopOk)) && (changed || startOver)
 
-  // A Metric never goes back to a check-in, and a picture habit stays one.
+  // A picture habit stays one.
   const kinds: ['check' | 'metric' | 'ombre', string][] = a.picture
     ? []
-    : [...(a.metric ? [] : [['check', 'Check-in'] as ['check', string]]), ['metric', 'Metric'], ...(newColumns ? [['ombre', 'Ombre'] as ['ombre', string]] : [])]
+    : [['check', 'Check-in'], ['metric', 'Metric'], ...(newColumns ? [['ombre', 'Ombre'] as ['ombre', string]] : [])]
   const save = () => {
     if (!valid) return
     const target = tracking === 'ombre' ? (validRamp(ramp) ? { ramp } : {}) : ex.ramp ? { ramp: null } : {}
-    onSave({ title, days, where, why, startOver, timeOfDay: time, ...(metric ? { measure, ...target } : {}) })
+    onSave({ title, days, where, why, startOver, timeOfDay: time, ...(metric ? { measure, ...target } : toCheck ? { tracking: 'check' } : {}) })
   }
 
   return (
