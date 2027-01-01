@@ -322,6 +322,7 @@ export default function App() {
             onDecide={() => openDecide(sel!.ex.id)}
             onEdit={() => go({ screen: 'edit' })}
             onOpenDay={(day) => go({ screen: 'photoday', photoDay: day, photoReturn: 'analysis' })}
+            onEditNote={(day, note) => void store.editNote(sel!.ex.id, day, note)}
             today={today}
           />
         </div>

@@ -12,6 +12,7 @@ import type { Backend, Cache, Op, PhotoBlobs, PhotoFiles, VoiceResult } from './
 import {
   analyze,
   canLogYesterday,
+  noteRequired,
   changeDays,
   changeRamp,
   newRamp,
@@ -596,6 +597,26 @@ export const store = {
     const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...(skipped ? { skipped } : {}), ...keptValue(ex, day, done, value) } } }
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, skipped ? SKIPPED : after.logs[day].value, sentTarget(after.logs[day].target)) }])
     return { flash: logFlash(before, analyze(after, today)) }
+  },
+
+  /**
+   * Change the words of a note on a day that already has a log, today or earlier. Only the note changes:
+   * done or missed, the number, the target and the "logged next day" mark stay as they were, so no score
+   * moves. Refused after the decision, on a day with no log, and when it would empty a note the log needs.
+   */
+  editNote(id: string, day: DateKey, note: string): boolean {
+    const ex = find(id)
+    const log = ex?.logs[day]
+    if (!ex || !log || ex.decision) return false
+    const text = note.trim()
+    if (text === (log.note ?? '').trim()) return false
+    if (!text && noteRequired(ex, day)) return false
+    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { ...log, note: text } } }
+    // The whole row is sent again, so everything but the note is passed back as it was. (A picture
+    // habit's "no" is its value; its other notes have none.)
+    const value = ex.tracking === 'picture' ? (log.skipped ? SKIPPED : null) : (log.value ?? null)
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, log.done, text, value, sentTarget(log.target)) }])
+    return true
   },
 
   /** Remove today's log, while the trial is still running. */
