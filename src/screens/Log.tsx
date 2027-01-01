@@ -88,7 +88,7 @@ export function Log({ a, today, initialDone, initialNote, initialValue = null, y
   // While the mic is on, the words may still fill in what's missing, so the button stays live.
   const blocked = missing !== null && !submit.busy
   const prompt = no ? 'What got in the way?' : PHASE_PROMPTS[a.phase] || 'How it went, what got in the way'
-  const canClear = a.loggedToday && !a.complete
+  const canClear = a.canEdit
 
   return (
     <div style={{ ...screenRoot, position: 'relative', overflow: 'clip' }}>

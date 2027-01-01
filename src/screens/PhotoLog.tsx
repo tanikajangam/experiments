@@ -28,6 +28,8 @@ interface Props {
 }
 
 export function PhotoLog({ a, today, yesterday = false, initialNote, onPhotos, onOpenPhoto, onBack, onSave, onNote }: Props) {
+  // The same fallback as Log: a finished trial's phase has no question of its own.
+  const prompt = PHASE_PROMPTS[a.phase] || 'How it went, what got in the way'
   const [note, setNote] = useState(initialNote)
   const [busy, setBusy] = useState(false)
   const todays = photosFor(a.ex.photos as StoredPhoto[] | undefined, today)
@@ -122,7 +124,7 @@ export function PhotoLog({ a, today, yesterday = false, initialNote, onPhotos, o
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {/* The question is the label, not a placeholder, so it stays while taking the photos and typing. */}
           <label htmlFor="photo-note" style={{ fontSize: 18, fontWeight: 500, lineHeight: 1.3 }}>
-            {yesterday ? PHASE_PROMPTS[a.phase].replace('today', 'yesterday') : PHASE_PROMPTS[a.phase]}
+            {yesterday ? prompt.replace('today', 'yesterday') : prompt}
           </label>
           <div style={{ position: 'relative' }}>
             <textarea
