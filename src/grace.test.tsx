@@ -136,6 +136,14 @@ describe('the Yesterday section on Home', () => {
     expect(screen.getByRole('heading', { name: 'Ready to decide' })).toBeInTheDocument()
   })
 
+  it('the title opens the habit’s page, where it can be changed', () => {
+    vi.setSystemTime(new Date(2026, 10, 10, 8, 30))
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: /^Wear my retainer.*Mon, Nov 9/ }))
+    expect(screen.getByRole('button', { name: 'Change this experiment' })).toBeInTheDocument()
+    expect(store.getState().experiments[0].logs).toEqual({})
+  })
+
   it('is still there late in the evening', () => {
     vi.setSystemTime(new Date(2026, 10, 10, 23, 30))
     render(<App />)

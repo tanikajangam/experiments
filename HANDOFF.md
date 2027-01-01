@@ -11,7 +11,11 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
 - Everything described here is live.
-- Tests: 256 passing (`npm test`).
+- Tests: 273 passing (`npm test`).
+
+## Live since Jan 1
+
+- **The title in the Yesterday section opens the habit's page**, like the titles under Today, so its history and the edit pencil can be reached from there. Before, only the round buttons could be tapped. Test in `src/grace.test.tsx`. Not tried on a phone yet.
 
 ## Live since Dec 30
 
