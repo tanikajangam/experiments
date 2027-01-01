@@ -632,6 +632,8 @@ export interface Analysis {
   nextDue: DateKey | null
   /** Day 65 has passed or has been logged. Tracking stops. */
   complete: boolean
+  /** Today is day 65, it's logged and nothing is decided yet: that log can still be changed or cleared. */
+  finalOpen: boolean
   readyToDecide: boolean
   decided: boolean
   decisionLine: string
@@ -715,6 +717,7 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
   const notDue = !dueToday && !loggedToday && !complete
   const nd = nextDue(ex, today)
   const dec = ex.decision ?? null
+  const finalOpen = final === today && loggedToday && !dec
 
   const allNotes: Note[] = resolved
     .filter((o) => ex.logs[o.day]?.note || (ex.tracking === 'metric' && typeof ex.logs[o.day]?.value === 'number'))
@@ -785,9 +788,10 @@ export function analyze(ex: Experiment, today: DateKey): Analysis {
     dueNow,
     notDue,
     finalDay,
-    canEdit: loggedToday && !complete,
+    canEdit: loggedToday && (!complete || finalOpen),
     nextDue: nd,
     complete,
+    finalOpen,
     readyToDecide: complete && !dec,
     decided: !!dec,
     decisionLine: dec ? `${dec.outcome === 'keep' ? 'Kept' : 'Dropped'} on ${formatDay(dec.date)}` : '',

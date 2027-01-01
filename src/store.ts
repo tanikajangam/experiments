@@ -567,18 +567,20 @@ export const store = {
   /**
    * Log today for one experiment. Only today can be logged, so a late log never turns a past
    * missed day into done. Returns the Home row text ("43% → 29%") and whether this was a yes
-   * on day 65 (which opens the celebration), or null if nothing was written.
+   * on day 65 (which opens the celebration), or null if nothing was written. Day 65's own log
+   * can be changed that same day until the decision is made (`finalOpen`).
    */
   writeLog(id: string, done: boolean, note: string, today: DateKey, value: number | null = null): { flash: string; celebrate: boolean } | null {
     const ex = find(id)
     if (!ex) return null
     const before = analyze(ex, today)
-    if (!before.dueToday || before.complete) return null
+    if (!before.dueToday || (before.complete && !before.finalOpen)) return null
     const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [today]: { done, note, ...keptValue(ex, today, done, value) } } }
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [
       { kind: 'log', row: logToRow(id, today, done, note, after.logs[today].value, sentTarget(after.logs[today].target)) },
     ])
-    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === today }
+    // Changing a day-65 yes (its note, say) doesn't open the celebration a second time.
+    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === today && !ex.logs[today]?.done }
   },
 
   /**
@@ -598,10 +600,12 @@ export const store = {
     return { flash: logFlash(before, analyze(after, today)) }
   },
 
-  /** Remove today's log, while the trial is still running. */
+  /** Remove today's log, while the trial is still running, or on day 65 until the decision. */
   clearLog(id: string, today: DateKey) {
     const ex = find(id)
-    if (!ex || !ex.logs[today] || analyze(ex, today).complete) return
+    if (!ex || !ex.logs[today]) return
+    const a = analyze(ex, today)
+    if (a.complete && !a.finalOpen) return
     const logs = { ...ex.logs }
     delete logs[today]
     commit({ experiments: state.experiments.map((e) => (e.id === id ? { ...e, logs } : e)) }, () => [

@@ -76,6 +76,7 @@ Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 
 ## Open items
 
+- **Day 65's log can be fixed that day (in a pull request, not live until merged).** Before: a log on day 65 ended the trial at once and could not be changed or cleared. After: until the decision is made, and only while it is still day 65, the log can be changed or cleared from Analysis ("Edit today's log" under the Decide button). `finalOpen` in `consistency.ts`; `writeLog` and `clearLog` in `store.ts`. Not tried on a phone.
 0. **A picture habit reported missing from Today, Evening (Dec 30, open).** The owner says one isn't there on the phone. Drawing Home from the real saved rows shows it, so the cause isn't in the data or the live code. Waiting for a screenshot.
 1. **Grace period for already-logged days (undecided).** The owner asked whether a previous log can be edited. Today only a *blank* yesterday can be logged. Offered: also allow changing yesterday's answer and note. No answer yet; ask before building.
 2. **Editing a past day's note.** Suggested as safe (a note doesn't change the score). Not requested yet.

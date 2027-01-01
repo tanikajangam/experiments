@@ -271,14 +271,14 @@ export function Analysis({
           </button>
         </div>
       )}
-      {a.canEdit && !a.picture && (
+      {a.canEdit && !a.complete && !a.picture && (
         <div style={stickyBar}>
           <button onClick={onLog} style={{ ...primaryButton, border: `1.5px solid ${C.rule}`, background: C.card, color: C.ink }}>
             Edit today’s log
           </button>
         </div>
       )}
-      {a.canEdit && a.picture && (
+      {a.canEdit && !a.complete && a.picture && (
         <div style={{ ...stickyBar, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <span style={{ fontSize: 14, color: C.greenText, fontWeight: 500 }}>
             Done today · {a.photosToday}/{a.photoTarget} photos
@@ -292,10 +292,19 @@ export function Analysis({
         </div>
       )}
       {a.readyToDecide && (
-        <div style={stickyBar}>
+        <div style={{ ...stickyBar, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
           <button onClick={onDecide} style={primaryButton}>
             Decide: keep it or drop it
           </button>
+          {/* Day 65's own log can still be fixed that day, until the decision. */}
+          {a.canEdit && (
+            <button
+              onClick={onLog}
+              style={{ minHeight: 44, padding: '0 16px', border: 0, background: 'transparent', color: C.ink2, fontSize: 13, textDecoration: 'underline', cursor: 'pointer' }}
+            >
+              {a.picture ? 'Add photos' : 'Edit today’s log'}
+            </button>
+          )}
         </div>
       )}
     </div>
