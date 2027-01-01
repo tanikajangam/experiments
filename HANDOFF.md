@@ -11,7 +11,11 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
 - Everything described here is live.
-- Tests: 256 passing (`npm test`).
+- Tests: 273 passing (`npm test`).
+
+## Live since Jan 1
+
+- **The title in the Yesterday section opens the habit's page**, like the titles under Today, so its history and the edit pencil can be reached from there. Before, only the round buttons could be tapped. Test in `src/grace.test.tsx`. Not tried on a phone yet.
 
 ## The trial ends on its last scheduled day (Jan 1, live once its pull request merges)
 
@@ -74,19 +78,22 @@ These were requested in conversation on Dec 8 and are described in `CLAUDE.md`:
 
 Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 
-- **Screens start higher:** `TOP` and `TOP_HEADING` in `src/ui.tsx`. Checked in a browser at phone size only; the owner may want it adjusted after seeing it on the iPhone.
+- **Screens start higher:** `TOP` and `TOP_HEADING` in `src/ui.tsx`. Checked in a browser at phone size only; the owner may want it adjusted after seeing it on the iPhone. The photo day page (`PhotoDay`) was missed then and uses `TOP` since Jan 1.
 - **Home titles wrap** onto a second line, never cut off with "…".
 - **The main button finishes a voice recording first:** Log it, Start experiment, Keep it and Drop it stop the mic, wait for the form to fill, then act (`useAfterVoice` in `src/voice.tsx`).
 
 ## Open items
 
+- **Day 65's log can be fixed that day (in a pull request, not live until merged).** Before: a log on day 65 ended the trial at once and could not be changed or cleared. After: until the decision is made, and only while it is still day 65, the log can be changed or cleared from Analysis ("Edit today's log" under the Decide button). `finalOpen` in `consistency.ts`; `writeLog` and `clearLog` in `store.ts`. Not tried on a phone.
 0. **A picture habit reported missing from Today, Evening (Dec 30, open).** The owner says one isn't there on the phone. Drawing Home from the real saved rows shows it, so the cause isn't in the data or the live code. Waiting for a screenshot.
 1. **Grace period for already-logged days (undecided).** The owner asked whether a previous log can be edited. Today only a *blank* yesterday can be logged. Offered: also allow changing yesterday's answer and note. No answer yet; ask before building.
-2. **Editing a past day's note.** Suggested as safe (a note doesn't change the score). Not requested yet.
+2. **Editing a past day's note (Jan 1, live once its pull request merges; built as suggested, not asked for by the owner, who can close it).** On Analysis, tapping a note under Notes or Day by day opens it with Cancel and Save note (`NoteText` in `src/screens/NoteEdit.tsx`, `store.editNote()`). Only the words change: yes or no, the number, the target and the "logged next day" mark stay. A note the log needs can't be emptied (`noteRequired()`). Not offered after the decision, for days with only a number, or under "Before you started over"; a check-in's Notes still lists only the 3 most recent. No migration and no function to deploy. Not tried on a phone. Item 1 (changing the answer) is still undecided.
 3. **Mic permission asks every time on iPhone.** An iOS limit for home-screen apps. Offered: keep the mic stream for 5 minutes after a recording (the orange dot stays on meanwhile). No answer yet. See `release()` in `src/voice.tsx`.
 4. **Voice on the phone.** It failed with "402" on Dec 8 because the OpenRouter balance, shared with the owner's other projects, had run out. Credit was added and a test call passed. Not yet confirmed on the phone. If it fails with 402 again, the balance is empty again. The owner decided on Dec 11 to keep the existing OpenRouter key; an optional safeguard is a spending limit on that key in OpenRouter.
 5. **Phone checks never reported back:** a reminder notification arriving; first photo on a picture habit (then count `photos` rows and `storage.objects`); portrait photo rotation; EXIF dates on the upload review sheet; the Yesterday section on the phone (the owner tried it in a local simulation on Dec 11 and approved it); airplane-mode logging.
 6. **Habit rules were reset on Dec 8.** Three habits were renamed to smaller rules and restarted at day 1; their earlier logs are kept in the database. A backup from before the reset is in `backups/` on the original machine (gitignored, not in the repo).
+7. **Day 65 logged from Yesterday (Jan 1, live once its pull request merges).** A yes for a blank day 65, logged the next day from the Yesterday section, now opens the celebration like a same-day yes (`logYesterday()` returns `celebrate`; test in `src/grace.test.tsx`). Not covered: a picture habit whose day 65 photos are added the next day. `addPhotos()` only celebrates when the last day is today, so that case still returns to the picture page's caller without the celebration.
+8. **Log open across midnight (Jan 1, live once its pull request merges).** Log now keeps the day it was opened for (`nav.logDay` in `App.tsx`). Sent after midnight, a blank day is saved as that day's grace log (marked "logged next day") with a toast saying so; a day that already had a log, or one older than yesterday, is left alone and the toast says why. Before, the log went to the new day, or was dropped with no message when the habit wasn't due then. Tests in `src/midnight.test.tsx`. Not changed: the picture page, which still follows today. A yes for day 65 sent after midnight opens the celebration too. Not tried on a phone.
 
 ## How to operate it
 
@@ -110,7 +117,8 @@ Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 - Read-only query: `npx supabase db query --remote=<ref> --read-only "select ..."`. Writes need `--yes`.
 - Deploy a function: `npx supabase functions deploy <name> --project-ref <ref> --no-verify-jwt --use-api --yes`. Redeploy `remind` whenever `consistency.ts` or `reminder.ts` changes (after `npm run shared`).
 - Function logs: the Management API endpoint `GET /v1/projects/<ref>/analytics/endpoints/logs` (ClickHouse SQL, one `logs` table, `source = 'function_edge_logs'`, at most 24 hours per query, about a day of retention on this plan).
-- Migrations `0001` to `0003` and `0005` in `supabase/migrations/` are applied (`0003` on Dec 15, `0005` on Dec 26). `src/migrations.test.ts` runs them all on an in-process Postgres. `supabase/remind-cron.sql` is a template with a placeholder secret; the live cron job has the real one.
+- Migrations `0001` to `0003` and `0005` in `supabase/migrations/` are applied (`0003` on Dec 15, `0005` on Dec 26). `src/migrations.test.ts` runs them all on an in-process Postgres.
+- **Migration `0006` (`logs.logged_on`) is not applied yet** (added Jan 1, waiting for the owner to run it). It adds one empty date column. The app sends the phone's own day with each new log, so a log made on time but sent after midnight (offline queue, app closed) is no longer marked "logged next day"; before, the mark came only from `logged_at`, the server's arrival time. Until `0006` is run the app works as before: `loadExperiments()` steps back to the `0005` columns and logs go without `logged_on`. Rows without it (all earlier logs) are still read from `logged_at`, so no existing mark changes. No function to deploy. Not tried on a phone. `supabase/remind-cron.sql` is a template with a placeholder secret; the live cron job has the real one.
 
 **Secrets live only in:** Supabase Edge Function secrets (OpenRouter key, VAPID private key, cron secret), Cloudflare Pages variables (public values only), and GitHub repo secrets for the weekly keep-awake workflow. Never put the Supabase secret key, the OpenRouter key or the VAPID private key in client code, `.env` files that ship, or Cloudflare.
 

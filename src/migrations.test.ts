@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Runs supabase/migrations/*.sql on an in-process Postgres (PGlite), with stand-ins for what Supabase
-// provides, and checks migration 0005. No real database.
+// provides, and checks migrations 0005 and 0006. No real database.
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
@@ -12,6 +12,7 @@ import type { StoredExperiment } from './store.ts'
 const DIR = join(process.cwd(), 'supabase/migrations')
 const sql = (name: string) => readFileSync(join(DIR, name), 'utf8')
 const NEW = '0005_ombre_and_time_of_day.sql'
+const LOGGED_ON = '0006_logged_on.sql'
 const USER = '00000000-0000-4000-8000-00000000000a'
 const OLD = '10000000-0000-4000-8000-000000000001'
 
@@ -82,21 +83,55 @@ describe('migration 0005', () => {
   })
 })
 
-describe('loading before and after migration 0005', () => {
+describe('migration 0006', () => {
+  const late = { ...logToRow(OLD, '2026-12-02', true, '', 1, undefined, '2026-12-03') }
+
+  it('before it: a log sent with the day it was made is refused, so the app must leave it out', async () => {
+    await expect(db.query('select logged_on from logs')).rejects.toMatchObject({ code: '42703' })
+    await expect(send('logs', late)).rejects.toThrow()
+  })
+
+  it('leaves existing logs as they were, with no day of their own, and can run twice', async () => {
+    const columns = 'select experiment_id, day::text, done, note, value, target, logged_at from logs order by experiment_id, day'
+    const before = (await db.query(columns)).rows
+    await db.exec(sql(LOGGED_ON))
+    await db.exec(sql(LOGGED_ON))
+    expect((await db.query(columns)).rows).toEqual(before)
+    expect((await db.query('select distinct logged_on from logs')).rows).toEqual([{ logged_on: null }])
+  })
+
+  it('takes logs with and without the day they were made', async () => {
+    await send('logs', late)
+    await send('logs', logToRow(OLD, '2026-12-04', true, ''))
+    expect((await db.query(`select day::text, logged_on::text from logs where experiment_id = '${OLD}' and day > '2026-12-01' order by day`)).rows).toEqual([
+      { day: '2026-12-02', logged_on: '2026-12-03' },
+      { day: '2026-12-04', logged_on: null },
+    ])
+  })
+})
+
+describe('loading before and after migrations 0005 and 0006', () => {
   const answer = (error: { code?: string } | null) => ({ data: error ? null : [], error })
 
-  it('asks for the new columns, and asks the old way when the database has none', async () => {
+  it('asks for the newest columns, and steps back one migration at a time when the database has none', async () => {
     const asked: string[] = []
-    const load = (codeForNew: string | null) =>
+    const load = (codeFor: { ramp?: string; logged_on?: string }) =>
       loadExperiments(async (columns) => {
         asked.push(columns)
-        return answer(columns.includes('ramp') && codeForNew ? { code: codeForNew } : null)
+        const code = columns.includes('logged_on') ? (codeFor.logged_on ?? codeFor.ramp) : columns.includes('ramp') ? codeFor.ramp : undefined
+        return answer(code ? { code } : null)
       })
-    expect(await load(null)).toEqual({ experiments: [], newColumns: true })
-    expect(await load('42703')).toEqual({ experiments: [], newColumns: false })
+    expect(await load({})).toEqual({ experiments: [], newColumns: true, loggedOn: true })
+    expect(asked).toHaveLength(1)
+    expect(await load({ logged_on: '42703' })).toEqual({ experiments: [], newColumns: true, loggedOn: false })
     expect(asked).toHaveLength(3)
-    expect(asked[2]).not.toMatch(/ramp|time_of_day|value, target/)
+    expect(asked[2]).toMatch(/ramp/)
+    expect(asked[2]).not.toMatch(/logged_on/)
+    expect(await load({ ramp: '42703' })).toEqual({ experiments: [], newColumns: false, loggedOn: false })
+    expect(asked).toHaveLength(6)
+    expect(asked[5]).not.toMatch(/ramp|time_of_day|value, target|logged_on/)
     // Any other failure is a failed load, never an empty list.
-    expect(await load('PGRST301')).toBeNull()
+    expect(await load({ logged_on: 'PGRST301' })).toBeNull()
+    expect(await load({ logged_on: '42703', ramp: 'PGRST301' })).toBeNull()
   })
 })

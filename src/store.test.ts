@@ -37,7 +37,6 @@ describe('store: logging', () => {
 
   it('logging yes on day 65 opens the celebration; logging no does not', () => {
     expect(store.writeLog('stretch', false, '', TODAY)?.celebrate).toBe(false)
-    store.clearLog('stretch', TODAY) // no effect: a log on day 65 ends the trial
     store.reset({ experiments: seed(TODAY) })
     expect(store.writeLog('stretch', true, '', TODAY)?.celebrate).toBe(true)
   })
@@ -55,11 +54,45 @@ describe('store: logging', () => {
     expect(analyze(exp('monthu'), '2027-02-08').readyToDecide).toBe(true)
   })
 
-  it('after the trial ends, tracking stops: no more logs and no clearing', () => {
-    store.writeLog('stretch', true, '', TODAY)
-    expect(store.writeLog('stretch', false, '', TODAY)).toBeNull()
-    store.clearLog('stretch', TODAY)
+  it('day 65: a wrong no can be changed to yes the same day, before the decision', () => {
+    store.writeLog('stretch', false, 'Wrong tap', TODAY)
+    expect(analyze(exp('stretch'), TODAY).readyToDecide).toBe(true)
+    expect(analyze(exp('stretch'), TODAY).canEdit).toBe(true)
+    expect(store.writeLog('stretch', true, '', TODAY)?.celebrate).toBe(true)
     expect(exp('stretch').logs[TODAY]).toEqual({ done: true, note: '' })
+    // Saving the yes again (a new note) doesn't open the celebration twice.
+    expect(store.writeLog('stretch', true, 'Felt good', TODAY)?.celebrate).toBe(false)
+    expect(exp('stretch').logs[TODAY].note).toBe('Felt good')
+  })
+
+  it('day 65: the log can be cleared the same day, and day 65 is due again', () => {
+    store.writeLog('stretch', false, 'Wrong tap', TODAY)
+    store.clearLog('stretch', TODAY)
+    expect(exp('stretch').logs[TODAY]).toBeUndefined()
+    const a = analyze(exp('stretch'), TODAY)
+    expect(a.complete).toBe(false)
+    expect(a.finalDay).toBe(true)
+    expect(a.dueNow).toBe(true)
+  })
+
+  it('day 65: after the decision the log can no longer be changed or cleared', () => {
+    store.writeLog('stretch', false, 'Wrong tap', TODAY)
+    store.decide('stretch', 'drop', { effort: '', survive: '', cost: [], costNote: '', change: '' }, '', TODAY)
+    expect(exp('stretch').decision?.outcome).toBe('drop')
+    expect(analyze(exp('stretch'), TODAY).canEdit).toBe(false)
+    expect(store.writeLog('stretch', true, '', TODAY)).toBeNull()
+    store.clearLog('stretch', TODAY)
+    expect(exp('stretch').logs[TODAY]).toEqual({ done: false, note: 'Wrong tap' })
+  })
+
+  it('day 65: the next day the log can no longer be changed or cleared', () => {
+    store.writeLog('stretch', false, 'Wrong tap', TODAY)
+    const tomorrow = addDays(TODAY, 1)
+    expect(analyze(exp('stretch'), tomorrow).canEdit).toBe(false)
+    expect(store.writeLog('stretch', true, '', tomorrow)).toBeNull()
+    store.clearLog('stretch', tomorrow)
+    expect(analyze(exp('stretch'), tomorrow).finalOpen).toBe(false)
+    expect(exp('stretch').logs[TODAY]).toEqual({ done: false, note: 'Wrong tap' })
   })
 
   it('clearing today’s log makes today pending again', () => {

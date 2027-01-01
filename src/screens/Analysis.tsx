@@ -1,11 +1,12 @@
 // One experiment in detail: sliding consistency, the 65-day journey, the trend, notes, the decision.
 import type { CSSProperties } from 'react'
-import { TIMES, WINDOW, addDays, analyze, earlierLogs, formatDay, formatDayShort, isDue, measureStats, photosCounted, scheduleLabel, type Analysis as A, type DateKey } from '../lib/consistency.ts'
+import { TIMES, WINDOW, addDays, analyze, earlierLogs, formatDay, formatDayShort, isDue, measureStats, noteRequired, photosCounted, scheduleLabel, type Analysis as A, type DateKey } from '../lib/consistency.ts'
 import { Collage, photosFor } from '../photos.tsx'
 import type { StoredPhoto } from '../store.ts'
 import { BackIcon, C, PencilIcon, ease, eyebrow, primaryButton, roundIconButton, screenRoot, serif, stickyBar, TOP } from '../ui.tsx'
 import { segmentColours } from './Home.tsx'
 import { DayByDay, MeasureCard, NumberBadge } from './Measure.tsx'
+import { NoteText } from './NoteEdit.tsx'
 
 const card: CSSProperties = { display: 'flex', flexDirection: 'column', padding: 16, background: C.card, borderRadius: 16 }
 const cardHead: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }
@@ -24,6 +25,7 @@ export function Analysis({
   onDecide,
   onEdit,
   onOpenDay = () => {},
+  onEditNote,
   today,
 }: {
   a: A
@@ -33,6 +35,8 @@ export function Analysis({
   /** Opens the edit screen. Hidden once the decision is made. */
   onEdit?: () => void
   onOpenDay?: (day: DateKey) => void
+  /** Saves new words for a logged day's note. Notes can't be changed once the decision is made. */
+  onEditNote?: (day: DateKey, note: string) => void
   today: DateKey
 }) {
   const photos = (a.ex.photos ?? []) as StoredPhoto[]
@@ -40,6 +44,8 @@ export function Analysis({
   const n = a.resolved.length
   const before = earlierLogs(a.ex)
   const stats = measureStats(a.ex, today)
+  const editNote = a.decided ? undefined : onEditNote
+  const noteNeeded = (day: DateKey) => noteRequired(a.ex, day)
   return (
     <div style={screenRoot}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: `${TOP} 24px 28px`, flex: 1 }}>
@@ -208,7 +214,7 @@ export function Analysis({
           </div>
         )}
 
-        {a.metric && <DayByDay notes={a.allNotes} today={today} down={a.down} />}
+        {a.metric && <DayByDay notes={a.allNotes} today={today} down={a.down} noteNeeded={noteNeeded} onEditNote={editNote} />}
 
         {!a.metric && a.notes.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -222,12 +228,12 @@ export function Analysis({
                       <Collage photos={dayPhotos} size={56} />
                     </button>
                   )}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
                     <span style={{ fontSize: 11, color: C.ink2 }}>
                       {formatDay(note.day)} · {note.result}
                       {note.late ? ' · logged next day' : ''}
                     </span>
-                    <span style={{ fontSize: 13, lineHeight: 1.4 }}>{note.text}</span>
+                    <NoteText day={note.day} note={note.text} required={noteNeeded(note.day)} onSave={editNote} />
                   </div>
                 </div>
               )
@@ -271,14 +277,14 @@ export function Analysis({
           </button>
         </div>
       )}
-      {a.canEdit && !a.picture && (
+      {a.canEdit && !a.complete && !a.picture && (
         <div style={stickyBar}>
           <button onClick={onLog} style={{ ...primaryButton, border: `1.5px solid ${C.rule}`, background: C.card, color: C.ink }}>
             Edit today’s log
           </button>
         </div>
       )}
-      {a.canEdit && a.picture && (
+      {a.canEdit && !a.complete && a.picture && (
         <div style={{ ...stickyBar, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <span style={{ fontSize: 14, color: C.greenText, fontWeight: 500 }}>
             Done today · {a.photosToday}/{a.photoTarget} photos
@@ -292,10 +298,19 @@ export function Analysis({
         </div>
       )}
       {a.readyToDecide && (
-        <div style={stickyBar}>
+        <div style={{ ...stickyBar, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
           <button onClick={onDecide} style={primaryButton}>
             Decide: keep it or drop it
           </button>
+          {/* Day 65's own log can still be fixed that day, until the decision. */}
+          {a.canEdit && (
+            <button
+              onClick={onLog}
+              style={{ minHeight: 44, padding: '0 16px', border: 0, background: 'transparent', color: C.ink2, fontSize: 13, textDecoration: 'underline', cursor: 'pointer' }}
+            >
+              {a.picture ? 'Add photos' : 'Edit today’s log'}
+            </button>
+          )}
         </div>
       )}
     </div>
