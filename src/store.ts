@@ -15,7 +15,7 @@ import {
   changeDays,
   changeRamp,
   newRamp,
-  lastDay,
+  lastScheduledDay,
   localDateKey,
   logFlash,
   targetOn,
@@ -567,7 +567,7 @@ export const store = {
   /**
    * Log today for one experiment. Only today can be logged, so a late log never turns a past
    * missed day into done. Returns the Home row text ("43% → 29%") and whether this was a yes
-   * on day 65 (which opens the celebration), or null if nothing was written.
+   * on the last scheduled day (which opens the celebration), or null if nothing was written.
    */
   writeLog(id: string, done: boolean, note: string, today: DateKey, value: number | null = null): { flash: string; celebrate: boolean } | null {
     const ex = find(id)
@@ -578,7 +578,7 @@ export const store = {
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [
       { kind: 'log', row: logToRow(id, today, done, note, after.logs[today].value, sentTarget(after.logs[today].target)) },
     ])
-    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === today }
+    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastScheduledDay(ex) === today }
   },
 
   /**
@@ -705,7 +705,7 @@ export const store = {
    * Add photos to a picture habit. Each counts for the day it was taken, and only if added that same
    * day (so a late upload never rewrites a missed day). The same photo twice is skipped. Nothing can be
    * added once the decision is made. Returns how many were added and skipped, the Home row text, and
-   * whether this met the target on day 65 (which opens the celebration).
+   * whether this met the target on the last scheduled day (which opens the celebration).
    */
   async addPhotos(id: string, photos: NewPhoto[], today: DateKey): Promise<{ added: number; skipped: number; flash: string; celebrate: boolean } | null> {
     const ex = find(id)
@@ -738,7 +738,7 @@ export const store = {
       added: fresh.length,
       skipped: photos.length - fresh.length,
       flash: a.loggedToday && !before.loggedToday ? logFlash(before, a) : `${a.photosToday}/${a.photoTarget}`,
-      celebrate: !before.complete && a.complete && lastDay(current) === today && a.loggedToday,
+      celebrate: !before.complete && a.complete && lastScheduledDay(current) === today && a.loggedToday,
     }
   },
 

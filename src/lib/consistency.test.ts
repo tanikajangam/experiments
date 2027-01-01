@@ -4,6 +4,7 @@ import {
   addDays,
   analyze,
   daysBetween,
+  lastScheduledDay,
   localDateKey,
   logFlash,
   logPreview,
@@ -216,6 +217,69 @@ describe('the 65-day trial', () => {
     expect(a.dueNow).toBe(false)
     expect(a.dayNum).toBe(65)
     expect(a.journeyRight).toBe('Trial over')
+  })
+
+  describe('when day 65 is not a scheduled day', () => {
+    // Mon and Thu, started Tue 8 Dec 2026: day 65 is Wed 10 Feb 2027, the last scheduled day Mon 8 Feb.
+    const MON_THU = [1, 4]
+    const START = '2026-12-08'
+    const LAST = '2027-02-08'
+
+    it('the last scheduled day is the last due day on or before day 65', () => {
+      expect(lastScheduledDay(make(MON_THU, START))).toBe(LAST)
+      // A daily habit is unchanged: its last scheduled day is day 65.
+      expect(lastScheduledDay(make(EVERY_DAY, START))).toBe('2027-02-10')
+      // No scheduled day at all: day 65.
+      expect(lastScheduledDay(make([], START))).toBe('2027-02-10')
+    })
+
+    it('the last scheduled day is the final day, and logging it ends the trial at once', () => {
+      const ex = make(MON_THU, START)
+      const before = analyze(ex, LAST)
+      expect(before.finalDay).toBe(true)
+      expect(before.complete).toBe(false)
+      expect(before.dueNow).toBe(true)
+      ex.logs[LAST] = { done: true }
+      const after = analyze(ex, LAST)
+      expect(after.finalDay).toBe(false)
+      expect(after.complete).toBe(true)
+      expect(after.readyToDecide).toBe(true)
+      expect(after.phase).toBe('Decision')
+      expect(after.journeyRight).toBe('Trial over')
+      expect(analyze(ex, '2027-02-09').readyToDecide).toBe(true)
+    })
+
+    it('a logged no on the last scheduled day ends the trial too', () => {
+      const ex = make(MON_THU, START, { [LAST]: false })
+      expect(analyze(ex, LAST).complete).toBe(true)
+    })
+
+    it('left blank, the trial still runs to the end of day 65', () => {
+      const ex = make(MON_THU, START)
+      expect(analyze(ex, '2027-02-09').complete).toBe(false)
+      expect(analyze(ex, '2027-02-10').complete).toBe(false)
+      expect(analyze(ex, '2027-02-10').finalDay).toBe(false)
+      expect(analyze(ex, '2027-02-11').readyToDecide).toBe(true)
+    })
+
+    it('the day before the last scheduled one is not the final day', () => {
+      const ex = make(MON_THU, START)
+      expect(analyze(ex, '2027-02-04').finalDay).toBe(false)
+      ex.logs['2027-02-04'] = { done: true }
+      expect(analyze(ex, '2027-02-04').complete).toBe(false)
+    })
+
+    it('days changed mid-trial: the last scheduled day follows the schedule that applies at the end', () => {
+      // Every day until 31 Dec, then Mon and Thu.
+      const changed: Experiment = { ...make(MON_THU, START), pastSchedules: [{ until: '2026-12-31', days: EVERY_DAY }] }
+      expect(lastScheduledDay(changed)).toBe(LAST)
+      // Mon and Thu until 9 Feb, then Wednesdays only: day 65 itself is due.
+      const toWed: Experiment = { ...make([3], START), pastSchedules: [{ until: '2027-02-09', days: MON_THU }] }
+      expect(lastScheduledDay(toWed)).toBe('2027-02-10')
+      // Mon and Thu until 8 Feb, then Fridays only: nothing is due after the change, so 8 Feb stays last.
+      const toFri: Experiment = { ...make([5], START), pastSchedules: [{ until: LAST, days: MON_THU }] }
+      expect(lastScheduledDay(toFri)).toBe(LAST)
+    })
   })
 
   it('once decided, it is no longer waiting for a decision', () => {

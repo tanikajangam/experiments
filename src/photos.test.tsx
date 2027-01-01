@@ -98,6 +98,13 @@ describe('photos: the store', () => {
     expect((await store.addPhotos('meals-pic', [shot()], TODAY))?.celebrate).toBe(true)
   })
 
+  it('day 65 not scheduled: meeting the target on the last scheduled day opens the celebration', async () => {
+    // Tuesdays only, and today (a Tuesday) is day 63: day 65 is Thursday, so today is the last scheduled day.
+    store.reset({ experiments: [meals({ scheduleDays: [2], startDate: addDays(TODAY, -62) })] })
+    expect((await store.addPhotos('meals-pic', [shot(), shot()], TODAY))?.celebrate).toBe(false)
+    expect((await store.addPhotos('meals-pic', [shot()], TODAY))?.celebrate).toBe(true)
+  })
+
   it('the note rides along: saved with today, done follows the photos', async () => {
     await store.addPhotos('meals-pic', [shot(), shot(), shot()], TODAY)
     store.saveNote('meals-pic', 'Lunch at my desk.', TODAY)

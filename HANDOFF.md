@@ -13,6 +13,10 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 - Everything described here is live.
 - Tests: 256 passing (`npm test`).
 
+## The trial ends on its last scheduled day (Jan 1, live once its pull request merges)
+
+A rule change. Before: the celebration, the red "Final day" on Home and "Ready to decide" were all tied to day 65 itself, so a habit whose day 65 isn't one of its days never got the celebration, and waited until day 66 for "Ready to decide". Now they follow `lastScheduledDay()` in `consistency.ts`: the last day on or before day 65 that is due, by the schedule that applied then. Logging it (yes or no) ends the trial at once; a yes opens the celebration (`writeLog()`, `addPhotos()`). Left blank, the trial still runs to the end of day 65, as before. A habit due on day 65 behaves exactly as it did. Not changed: "Day 63/65" still shows the real day number after an early finish, and the grace-period log in `logYesterday()` doesn't celebrate on `main` yet (another open pull request adds that for day 65; it should compare with `lastScheduledDay()` too).
+
 ## Live since Dec 30
 
 - **Picture habits are in the Yesterday section.** A missed photo had no row there. A photo added the next day now counts. No migration and no function to deploy (`remind` only asks about today). No past day changed: every photo so far was added on its own day. Not tried on a phone yet.
