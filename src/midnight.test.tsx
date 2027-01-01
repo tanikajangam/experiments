@@ -38,6 +38,18 @@ describe('Log keeps the day it was opened for', () => {
     expect(store.getState().problem?.message).toContain('saved for yesterday')
   })
 
+  it('a yes for day 65, sent after midnight, still opens the celebration', () => {
+    store.reset({ experiments: [retainer({ startDate: '2026-09-07', logs: { [Y]: { done: true, note: 'x' } } })] }) // day 65 is Tue, Nov 10
+    vi.setSystemTime(new Date(2026, 10, 10, 23, 59))
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Done today: Wear my retainer' }))
+    fireEvent.change(screen.getByLabelText('A note for future you'), { target: { value: 'Last one' } })
+    vi.setSystemTime(new Date(2026, 10, 11, 0, 1))
+    fireEvent.click(screen.getByRole('button', { name: 'Log it' }))
+    expect(logs()[TODAY]).toEqual({ done: true, late: true, note: 'Last one' })
+    expect(screen.getByText('You actually did it.')).toBeInTheDocument()
+  })
+
   it('sent before midnight, it is an ordinary log', () => {
     vi.setSystemTime(new Date(2026, 10, 10, 23, 58))
     render(<App />)

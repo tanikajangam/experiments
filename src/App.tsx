@@ -169,8 +169,10 @@ export default function App() {
     const now = currentDay()
     if (day !== now) {
       const late = store.logYesterday(id, day, done, now, note, value)
-      if (late) haptic(done ? 'yes' : 'tap')
+      if (late) haptic(late.celebrate ? 'celebrate' : done ? 'yes' : 'tap')
       store.notify(late ? 'It’s past midnight, so this was saved for yesterday.' : 'It’s past midnight, so that day can’t be changed any more.')
+      // A yes on day 65 still opens the celebration.
+      if (late?.celebrate) return go({ screen: 'celebrate', selectedId: id, logDay: null })
       return go({ screen: ret, logDay: null })
     }
     const result = store.writeLog(id, done, note, day, value)
@@ -189,9 +191,11 @@ export default function App() {
   const writeYesterday = (id: string, day: DateKey, done: boolean, note: string, value: number | null) => {
     const result = store.logYesterday(id, day, done, currentDay(), note, value)
     // Midnight can pass while the note is being written.
-    if (result) haptic(done ? 'yes' : 'tap')
+    if (result) haptic(result.celebrate ? 'celebrate' : done ? 'yes' : 'tap')
     else store.notify('It’s past midnight, so that day can’t be logged any more.')
-    go({ screen: 'home', logYesterday: null })
+    // A yes on day 65 opens the celebration, also when it's logged the next day.
+    if (result?.celebrate) go({ screen: 'celebrate', selectedId: id, logYesterday: null })
+    else go({ screen: 'home', logYesterday: null })
   }
 
   if (status === 'unconfigured') {
