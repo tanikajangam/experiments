@@ -46,7 +46,7 @@ describe('the prototype seed data, on Tue 10 Nov 2026', () => {
   it('Wear retainer is an Inconsistent habit at 43%', () => {
     const a = analyze(seeded('retainer'), TODAY)
     expect(a.tier).toBe('inconsistent')
-    expect(a.pct).toBe(44)
+    expect(a.pct).toBe(43)
     expect(a.pctLabel).toBe('43%')
     expect(a.misses).toBe(4)
   })
