@@ -46,6 +46,8 @@ export interface LogRow {
   value: number | null
   /** Ombre habits: that day's target (migration 0005; left out until the database has it). */
   target?: number | null
+  /** The phone's local day when the log was made (migration 0006; left out until the database has it). */
+  logged_on?: DateKey
 }
 
 export interface DecisionRow {
@@ -77,8 +79,11 @@ export interface LoadedExperiment
   /** When the row was first written (set by the server, never sent back). */
   created_at?: string | null
   photo_target?: number | null
-  /** logged_at: when the row was first written, which shows a log made the next day. */
-  logs: (Omit<LogRow, 'experiment_id' | 'value'> & { value?: number | null; logged_at?: string | null })[] | null
+  /**
+   * logged_on: the phone's day when the log was made, which shows a log made the next day. Rows from
+   * before migration 0006 have none; for those, logged_at (when the server first got the row) stands in.
+   */
+  logs: (Omit<LogRow, 'experiment_id' | 'value' | 'logged_on'> & { value?: number | null; logged_at?: string | null; logged_on?: DateKey | null })[] | null
   photos?: Omit<PhotoRow, 'experiment_id'>[] | null
   /** PostgREST embeds a one-to-one table as an object, but may send an array. */
   decisions: DecisionRow | DecisionRow[] | null
@@ -113,8 +118,21 @@ export function experimentToRow(ex: StoredExperiment, userId: string, newColumns
  */
 export const SKIPPED = 0
 
-export function logToRow(experimentId: string, day: DateKey, done: boolean, note: string, value: number | null = null, target?: number | null): LogRow {
-  return { experiment_id: experimentId, day, done, note: blankToNull(note), value, ...(target === undefined ? {} : { target }) }
+/**
+ * `loggedOn`: the phone's day as the log is made. Sent with the row so a log that waits in the offline
+ * queue past midnight keeps the day it was really made on. Undefined leaves the column out.
+ */
+export function logToRow(experimentId: string, day: DateKey, done: boolean, note: string, value: number | null = null, target?: number | null, loggedOn?: DateKey): LogRow {
+  return { experiment_id: experimentId, day, done, note: blankToNull(note), value, ...(target === undefined ? {} : { target }), ...(loggedOn === undefined ? {} : { logged_on: loggedOn }) }
+}
+
+/**
+ * Whether a loaded log was made after its own day. The phone's own day decides when the row has one. An
+ * older row has only the server's arrival time, read in the device's timezone.
+ */
+function loggedLate(l: { day: DateKey; logged_on?: DateKey | null; logged_at?: string | null }, timeZone: string): boolean {
+  if (l.logged_on) return l.logged_on > l.day
+  return !!l.logged_at && localDateKey(new Date(l.logged_at), timeZone) > l.day
 }
 
 /**
@@ -144,7 +162,7 @@ export function decisionToRow(experimentId: string, outcome: 'keep' | 'drop', an
 export function experimentFromRow(row: LoadedExperiment, timeZone = 'UTC'): StoredExperiment {
   const logs: StoredExperiment['logs'] = {}
   for (const l of row.logs ?? []) {
-    const late = !!l.logged_at && localDateKey(new Date(l.logged_at), timeZone) > l.day
+    const late = loggedLate(l, timeZone)
     if (row.tracking === 'picture') {
       const skipped = !l.done && l.value !== null && l.value !== undefined && Number(l.value) === SKIPPED
       logs[l.day] = { done: l.done, note: l.note ?? '', ...(late ? { late: true } : {}), ...(skipped ? { skipped: true } : {}) }

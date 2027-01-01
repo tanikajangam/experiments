@@ -372,6 +372,18 @@ export function logMissing(ex: Experiment, done: boolean | null, note: string, v
   return note.trim() ? null : 'note'
 }
 
+/**
+ * Changing the note of a day that is already logged: whether the note may be left empty. The same rule as
+ * logging it (logMissing): a Metric yes has its number, everything else needs its note. A picture habit's
+ * note is only needed on a day "no" was chosen.
+ */
+export function noteRequired(ex: Experiment, day: DateKey): boolean {
+  const log = ex.logs[day]
+  if (!log) return false
+  if (ex.tracking === 'picture') return !!log.skipped
+  return logMissing(ex, log.done, '', log.value ?? null) === 'note'
+}
+
 // ---------------------------------------------------------------------------
 // Ombre: a target that goes up or down
 // ---------------------------------------------------------------------------

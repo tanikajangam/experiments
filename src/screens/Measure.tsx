@@ -3,6 +3,7 @@
 import { useState, type CSSProperties } from 'react'
 import { formatDay, formatDayShort, numberText, targetText, type DateKey, type Analysis, type MeasureDay, type MeasureStats, type Note } from '../lib/consistency.ts'
 import { C, ease, serif } from '../ui.tsx'
+import { NoteText } from './NoteEdit.tsx'
 import { Climb } from './Stairs.tsx'
 
 /** Days done before there was a number to give, and the outline around a number. */
@@ -100,7 +101,21 @@ export function NumberBadge({ value, target, down }: { value: number; target?: n
 }
 
 /** The days with a number or a note. Three at first, then all of them. */
-export function DayByDay({ notes, today, down }: { notes: Note[]; today: DateKey; down?: boolean }) {
+export function DayByDay({
+  notes,
+  today,
+  down,
+  noteNeeded = () => false,
+  onEditNote,
+}: {
+  notes: Note[]
+  today: DateKey
+  down?: boolean
+  /** Whether a day's note may not be emptied. */
+  noteNeeded?: (day: DateKey) => boolean
+  /** Left out where notes can't be changed. */
+  onEditNote?: (day: DateKey, note: string) => void
+}) {
   const [all, setAll] = useState(false)
   if (notes.length === 0) return null
   const shown = all ? notes : notes.slice(0, ROWS)
@@ -118,7 +133,7 @@ export function DayByDay({ notes, today, down }: { notes: Note[]; today: DateKey
             </span>
             {typeof n.value === 'number' && <NumberBadge value={n.value} target={n.target} down={down} />}
           </div>
-          {n.text && <span style={{ fontSize: 13, lineHeight: 1.4 }}>{n.text}</span>}
+          {n.text && <NoteText day={n.day} note={n.text} required={noteNeeded(n.day)} onSave={onEditNote} />}
         </div>
       ))}
       {hidden > 0 && (

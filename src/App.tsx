@@ -35,6 +35,8 @@ interface Nav {
   logPreset: boolean | null
   /** Logging yesterday, in the grace period: its date, fixed when Log opens so midnight can't shift it. */
   logYesterday?: DateKey | null
+  /** The day Log was opened for. Fixed then, so a log written across midnight stays on that day. */
+  logDay?: DateKey | null
   /** The Home row text right after a log, e.g. "43% → 29%". */
   flash: { id: string; text: string } | null
   dialOpen: boolean
@@ -130,7 +132,7 @@ export default function App() {
   const openDecide = (id: string) => go({ screen: 'decide', selectedId: id })
   const openLog = (id: string, ret: 'home' | 'analysis', preset: boolean | null = null, yesterday: DateKey | null = null) => {
     if (preset !== null) haptic(preset ? 'tap' : 'no')
-    go({ screen: 'log', selectedId: id, logReturn: ret, logPreset: preset, logYesterday: yesterday })
+    go({ screen: 'log', selectedId: id, logReturn: ret, logPreset: preset, logYesterday: yesterday, logDay: currentDay() })
   }
   /**
    * Picture habits: photos in. From the camera they go on today. From the library each goes on the day it
@@ -161,9 +163,23 @@ export default function App() {
     go({ screen: result.celebrate ? 'celebrate' : ret, selectedId: id, flash: result.added && !yesterday ? { id, text: result.flash } : nav.flash, review: null })
   }
 
-  const writeLog = (id: string, done: boolean, note: string, value: number | null, ret: 'home' | 'analysis') => {
-    const result = store.writeLog(id, done, note, today, value)
-    if (!result) return go({ screen: ret })
+  /** `day` is the day Log was opened for. If midnight has passed since, it is saved as that day's grace log. */
+  const writeLog = (id: string, day: DateKey, done: boolean, note: string, value: number | null, ret: 'home' | 'analysis') => {
+    // Read now, not from state: midnight can pass while the note is being written.
+    const now = currentDay()
+    if (day !== now) {
+      const late = store.logYesterday(id, day, done, now, note, value)
+      if (late) haptic(late.celebrate ? 'celebrate' : done ? 'yes' : 'tap')
+      store.notify(late ? 'It’s past midnight, so this was saved for yesterday.' : 'It’s past midnight, so that day can’t be changed any more.')
+      // A yes on day 65 still opens the celebration.
+      if (late?.celebrate) return go({ screen: 'celebrate', selectedId: id, logDay: null })
+      return go({ screen: ret, logDay: null })
+    }
+    const result = store.writeLog(id, done, note, day, value)
+    if (!result) {
+      store.notify('That day can’t be logged, so nothing was saved.')
+      return go({ screen: ret })
+    }
     haptic(result.celebrate ? 'celebrate' : done ? 'yes' : 'tap')
     go({
       screen: result.celebrate ? 'celebrate' : ret,
@@ -175,9 +191,11 @@ export default function App() {
   const writeYesterday = (id: string, day: DateKey, done: boolean, note: string, value: number | null) => {
     const result = store.logYesterday(id, day, done, currentDay(), note, value)
     // Midnight can pass while the note is being written.
-    if (result) haptic(done ? 'yes' : 'tap')
+    if (result) haptic(result.celebrate ? 'celebrate' : done ? 'yes' : 'tap')
     else store.notify('It’s past midnight, so that day can’t be logged any more.')
-    go({ screen: 'home', logYesterday: null })
+    // A yes on day 65 opens the celebration, also when it's logged the next day.
+    if (result?.celebrate) go({ screen: 'celebrate', selectedId: id, logYesterday: null })
+    else go({ screen: 'home', logYesterday: null })
   }
 
   if (status === 'unconfigured') {
@@ -242,7 +260,9 @@ export default function App() {
         </div>
       )
     case 'log': {
-      const log = sel!.ex.logs[today]
+      // The day Log was opened for, which stays put when midnight passes with the screen open.
+      const logDay = nav.logDay ?? today
+      const log = sel!.ex.logs[logDay]
       // The x on a picture habit's yesterday opens Log, to say no; everything else there is the photos.
       if (sel!.picture && !(nav.logYesterday && nav.logPreset === false)) {
         const id = sel!.ex.id
@@ -296,15 +316,17 @@ export default function App() {
         <div className="app">
           <Log
             key={sel!.ex.id}
-            a={sel!}
-            today={today}
+            a={logDay === today ? sel! : analyze(sel!.ex, logDay)}
+            today={logDay}
+            yesterday={logDay !== today}
             initialDone={log ? log.done : nav.logPreset}
             initialNote={log?.note ?? ''}
             initialValue={log?.value ?? null}
             onBack={() => go({ screen: nav.logReturn })}
-            onSubmit={(done, note, value) => writeLog(sel!.ex.id, done, note, value, nav.logReturn)}
+            onSubmit={(done, note, value) => writeLog(sel!.ex.id, logDay, done, note, value, nav.logReturn)}
             onClear={() => {
-              store.clearLog(sel!.ex.id, today)
+              if (logDay === currentDay()) store.clearLog(sel!.ex.id, logDay)
+              else store.notify('It’s past midnight, so that day can’t be changed any more.')
               go({ screen: nav.logReturn, flash: null })
             }}
           />
@@ -322,6 +344,7 @@ export default function App() {
             onDecide={() => openDecide(sel!.ex.id)}
             onEdit={() => go({ screen: 'edit' })}
             onOpenDay={(day) => go({ screen: 'photoday', photoDay: day, photoReturn: 'analysis' })}
+            onEditNote={(day, note) => void store.editNote(sel!.ex.id, day, note)}
             today={today}
           />
         </div>
