@@ -159,13 +159,16 @@ export function Home({ today, flash, dialStartsOpen, onOpen, onYes, onNo, onEdit
             <div style={{ display: 'flex', flexDirection: 'column', background: C.card, borderRadius: 16, overflow: 'hidden' }}>
               {yesterday.map((a, i) => (
                 <div key={a.ex.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px 10px 14px', borderTop: i === 0 ? 0 : `1px solid ${C.ground}` }}>
-                  <div style={{ flex: 1, minWidth: 0, minHeight: 44, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
+                  <button
+                    onClick={() => onOpen(a.ex.id)}
+                    style={{ flex: 1, minWidth: 0, minHeight: 44, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2, textAlign: 'left', border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
+                  >
                     <span style={{ fontSize: 15, fontWeight: 500, color: C.ink, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{a.title}</span>
                     <span style={{ fontSize: 12, color: C.ink2 }}>
                       {formatDay(addDaysBack(today))}
                       {a.picture ? ` · ${photosCounted(a.ex, addDaysBack(today))}/${a.photoTarget} photos` : ''}
                     </span>
-                  </div>
+                  </button>
                   <button onClick={() => onYesterday!(a.ex.id, false)} aria-label={`Didn’t do it yesterday: ${a.title}`} style={roundButton(false)}>
                     <CrossIcon />
                   </button>
