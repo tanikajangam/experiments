@@ -207,6 +207,20 @@ describe('the 65-day trial', () => {
     expect(a.phase).toBe('Decision')
   })
 
+  it('day 65 logged: that log stays open to changes that day, until the decision', () => {
+    const ex = seeded('stretch')
+    expect(analyze(ex, TODAY).finalOpen).toBe(false) // not logged yet
+    ex.logs[TODAY] = { done: false }
+    expect(analyze(ex, TODAY).finalOpen).toBe(true)
+    expect(analyze(ex, TODAY).canEdit).toBe(true)
+    expect(analyze(ex, TODAY).complete).toBe(true)
+    expect(analyze(ex, addDays(TODAY, 1)).finalOpen).toBe(false)
+    expect(analyze(ex, addDays(TODAY, 1)).canEdit).toBe(false)
+    ex.decision = { outcome: 'drop', date: TODAY, summary: '' }
+    expect(analyze(ex, TODAY).finalOpen).toBe(false)
+    expect(analyze(ex, TODAY).canEdit).toBe(false)
+  })
+
   it('after day 65 nothing more is due and the trial is over', () => {
     const ex = seeded('stretch')
     const tomorrow = addDays(TODAY, 1)

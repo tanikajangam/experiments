@@ -47,6 +47,44 @@ describe('rows: experiments and logs', () => {
     expect(logToRow('e1', '2026-11-10', true, '  ')).toEqual({ experiment_id: 'e1', day: '2026-11-10', done: true, note: null, value: null })
   })
 
+  it('a log carries the day it was made only when told to', () => {
+    expect(logToRow('e1', '2026-11-10', true, '', null, undefined, '2026-11-11')).toEqual({ experiment_id: 'e1', day: '2026-11-10', done: true, note: null, value: null, logged_on: '2026-11-11' })
+    expect(logToRow('e1', '2026-11-10', true, '')).not.toHaveProperty('logged_on')
+  })
+
+  describe('logged next day', () => {
+    const DAY = '2026-11-09'
+    const loaded = (log: { logged_at?: string | null; logged_on?: string | null }): LoadedExperiment => ({
+      id: 'e1', title: 'Read', where_note: null, why_note: null, schedule_days: [1], tracking: 'check', start_date: '2026-11-02',
+      logs: [{ day: DAY, done: true, note: null, ...log }], decisions: null,
+    })
+    const read = (log: Parameters<typeof loaded>[0], timeZone = 'America/New_York') => experimentFromRow(loaded(log), timeZone).logs[DAY]
+
+    it('a log made on its own day but sent the next morning is on time', () => {
+      // Made at 11:30 pm with no signal; the row reached the server at 7 am New York the next day.
+      expect(read({ logged_on: DAY, logged_at: '2026-11-10T12:00:00+00:00' })).toEqual({ done: true, note: '' })
+    })
+
+    it('a log made on its own day stays on time when the app is opened in another timezone', () => {
+      // 10 pm in New York is already the next day in London.
+      expect(read({ logged_on: DAY, logged_at: '2026-11-10T03:00:00+00:00' }, 'Europe/London')).toEqual({ done: true, note: '' })
+    })
+
+    it('a grace log, made the next day, is still marked', () => {
+      expect(read({ logged_on: '2026-11-10', logged_at: '2026-11-10T12:00:00+00:00' })).toEqual({ done: true, note: '', late: true })
+      // Whatever the server's clock says.
+      expect(read({ logged_on: '2026-11-10', logged_at: '2026-11-09T12:00:00+00:00' })).toEqual({ done: true, note: '', late: true })
+    })
+
+    it('rows without the day they were made read exactly as before, from when the server got them', () => {
+      for (const logged_on of [undefined, null]) {
+        expect(read({ logged_on, logged_at: '2026-11-10T12:00:00+00:00' })).toEqual({ done: true, note: '', late: true })
+        expect(read({ logged_on, logged_at: '2026-11-10T03:00:00+00:00' })).toEqual({ done: true, note: '' })
+        expect(read({ logged_on, logged_at: null })).toEqual({ done: true, note: '' })
+      }
+    })
+  })
+
   it('a Metric habit, its numbers and its earlier schedules survive the round trip', () => {
     const row: LoadedExperiment = {
       ...loaded,

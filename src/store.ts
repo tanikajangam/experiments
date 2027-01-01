@@ -12,6 +12,7 @@ import type { Backend, Cache, Op, PhotoBlobs, PhotoFiles, VoiceResult } from './
 import {
   analyze,
   canLogYesterday,
+  noteRequired,
   changeDays,
   changeRamp,
   newRamp,
@@ -89,6 +90,8 @@ export interface AppState {
   firstRun: boolean
   /** The database can store time of day and Ombre (migration 0005). Until then the app hides both. */
   newColumns: boolean
+  /** The database can store the day a log was made (migration 0006). Until then logs go without it. */
+  loggedOn: boolean
   /** The last attempt to reach the server failed. */
   offline: boolean
   /** Changes made on this phone that the server doesn't have yet. */
@@ -141,6 +144,8 @@ const keptValue = (ex: Experiment, day: DateKey, done: boolean, value: number | 
 }
 /** A log's target for the server: null clears it, undefined leaves it out while the column isn't there. */
 const sentTarget = (target: number | null | undefined) => (state.newColumns ? (target ?? null) : undefined)
+/** The day a log is made, for the server: left out while the column isn't there, or the write would be refused. */
+const sentLoggedOn = (today: DateKey) => (state.loggedOn ? today : undefined)
 
 export const sameDays = (a: Weekday[], b: Weekday[]) => [...a].sort().join(',') === [...b].sort().join(',')
 
@@ -153,7 +158,7 @@ export function currentDay(now: Date = new Date()): DateKey {
   return localDateKey(now, deviceTimeZone())
 }
 
-const INITIAL: AppState = { status: 'loading', experiments: [], reminder: DEFAULT_REMINDER, firstRun: false, newColumns: false, offline: false, pending: 0, problem: null }
+const INITIAL: AppState = { status: 'loading', experiments: [], reminder: DEFAULT_REMINDER, firstRun: false, newColumns: false, loggedOn: false, offline: false, pending: 0, problem: null }
 
 let state: AppState = INITIAL
 const listeners = new Set<() => void>()
@@ -253,7 +258,7 @@ function find(id: string): StoredExperiment | undefined {
 
 function persist() {
   if (mode !== 'live' || !cache || !userId) return
-  void cache.write({ userId, experiments: state.experiments, reminder: state.reminder, newColumns: state.newColumns, queue })
+  void cache.write({ userId, experiments: state.experiments, reminder: state.reminder, newColumns: state.newColumns, loggedOn: state.loggedOn, queue })
 }
 
 /** Apply a local change, then queue its server writes (live mode only). */
@@ -418,6 +423,7 @@ function sync(): Promise<void> {
       experiments: loaded.experiments.map((r) => experimentFromRow(r, deviceTimeZone())),
       reminder: reminderFromProfile(loaded.profile),
       newColumns: loaded.newColumns ?? false,
+      loggedOn: loaded.loggedOn ?? false,
     })
     persist()
     // The profile's timezone sets when the server's day ends (for reminders). Keep it on this device's.
@@ -448,7 +454,7 @@ export const store = {
     userId = null
     setQueue([])
     version++
-    set({ ...INITIAL, status: 'ready', newColumns: true, ...next })
+    set({ ...INITIAL, status: 'ready', newColumns: true, loggedOn: true, ...next })
   },
 
   /** The build has no Supabase settings. */
@@ -485,7 +491,7 @@ export const store = {
     if (snap) {
       userId = snap.userId
       setQueue(snap.queue)
-      set({ status: 'ready', experiments: snap.experiments, reminder: snap.reminder, newColumns: snap.newColumns ?? false })
+      set({ status: 'ready', experiments: snap.experiments, reminder: snap.reminder, newColumns: snap.newColumns ?? false, loggedOn: snap.loggedOn ?? false })
     }
     const s = await b.session()
     if (s.kind === 'none') return signedOut()
@@ -567,26 +573,29 @@ export const store = {
   /**
    * Log today for one experiment. Only today can be logged, so a late log never turns a past
    * missed day into done. Returns the Home row text ("43% → 29%") and whether this was a yes
-   * on day 65 (which opens the celebration), or null if nothing was written.
+   * on day 65 (which opens the celebration), or null if nothing was written. Day 65's own log
+   * can be changed that same day until the decision is made (`finalOpen`).
    */
   writeLog(id: string, done: boolean, note: string, today: DateKey, value: number | null = null): { flash: string; celebrate: boolean } | null {
     const ex = find(id)
     if (!ex) return null
     const before = analyze(ex, today)
-    if (!before.dueToday || before.complete) return null
+    if (!before.dueToday || (before.complete && !before.finalOpen)) return null
     const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [today]: { done, note, ...keptValue(ex, today, done, value) } } }
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [
-      { kind: 'log', row: logToRow(id, today, done, note, after.logs[today].value, sentTarget(after.logs[today].target)) },
+      { kind: 'log', row: logToRow(id, today, done, note, after.logs[today].value, sentTarget(after.logs[today].target), sentLoggedOn(today)) },
     ])
-    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === today }
+    // Changing a day-65 yes (its note, say) doesn't open the celebration a second time.
+    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === today && !ex.logs[today]?.done }
   },
 
   /**
    * The grace period: log yesterday, any time today, if it was left blank. Marked as logged late.
    * `day` is the day the Log screen was opened for: if midnight has passed since, it's no longer
-   * yesterday and nothing is saved. Returns the Home row text, or null if that day can't be logged.
+   * yesterday and nothing is saved. Returns the Home row text and whether this was a yes on day 65
+   * (which opens the celebration, as in writeLog), or null if that day can't be logged.
    */
-  logYesterday(id: string, day: DateKey, done: boolean, today: DateKey, note = '', value: number | null = null): { flash: string } | null {
+  logYesterday(id: string, day: DateKey, done: boolean, today: DateKey, note = '', value: number | null = null): { flash: string; celebrate: boolean } | null {
     const ex = find(id)
     if (!ex || canLogYesterday(ex, today) !== day) return null
     // A picture habit's yes is its photos, so only a "no" is logged here.
@@ -594,14 +603,36 @@ export const store = {
     if (skipped && done) return null
     const before = analyze(ex, today)
     const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...(skipped ? { skipped } : {}), ...keptValue(ex, day, done, value) } } }
-    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, skipped ? SKIPPED : after.logs[day].value, sentTarget(after.logs[day].target)) }])
-    return { flash: logFlash(before, analyze(after, today)) }
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, skipped ? SKIPPED : after.logs[day].value, sentTarget(after.logs[day].target), sentLoggedOn(today)) }])
+    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === day }
   },
 
-  /** Remove today's log, while the trial is still running. */
+  /**
+   * Change the words of a note on a day that already has a log, today or earlier. Only the note changes:
+   * done or missed, the number, the target and the "logged next day" mark stay as they were, so no score
+   * moves. Refused after the decision, on a day with no log, and when it would empty a note the log needs.
+   */
+  editNote(id: string, day: DateKey, note: string): boolean {
+    const ex = find(id)
+    const log = ex?.logs[day]
+    if (!ex || !log || ex.decision) return false
+    const text = note.trim()
+    if (text === (log.note ?? '').trim()) return false
+    if (!text && noteRequired(ex, day)) return false
+    const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { ...log, note: text } } }
+    // The whole row is sent again, so everything but the note is passed back as it was. (A picture
+    // habit's "no" is its value; its other notes have none.)
+    const value = ex.tracking === 'picture' ? (log.skipped ? SKIPPED : null) : (log.value ?? null)
+    commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, log.done, text, value, sentTarget(log.target)) }])
+    return true
+  },
+
+  /** Remove today's log, while the trial is still running, or on day 65 until the decision. */
   clearLog(id: string, today: DateKey) {
     const ex = find(id)
-    if (!ex || !ex.logs[today] || analyze(ex, today).complete) return
+    if (!ex || !ex.logs[today]) return
+    const a = analyze(ex, today)
+    if (a.complete && !a.finalOpen) return
     const logs = { ...ex.logs }
     delete logs[today]
     commit({ experiments: state.experiments.map((e) => (e.id === id ? { ...e, logs } : e)) }, () => [
