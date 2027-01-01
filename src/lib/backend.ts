@@ -51,25 +51,32 @@ export interface Loaded {
   profile: Pick<ProfileRow, 'timezone' | 'reminder_on' | 'reminder_time'> | null
   /** The database has migration 0005 (time of day and Ombre). Until then the app hides both. */
   newColumns?: boolean
+  /** The database has migration 0006 (`logs.logged_on`). Until then logs are sent without it. */
+  loggedOn?: boolean
 }
 
 const COLUMNS = 'id, title, where_note, why_note, schedule_days, past_schedules, tracking, photo_target, measure, start_date, created_at'
 const PHOTOS = 'photos(id, day, added_on, taken_at, source, path, thumb_path, bytes, sha256)'
 const BEFORE_0005 = `${COLUMNS}, logs(day, done, note, value, logged_at), decisions(*), ${PHOTOS}`
 const WITH_0005 = `${COLUMNS}, time_of_day, ramp, logs(day, done, note, value, target, logged_at), decisions(*), ${PHOTOS}`
+const WITH_0006 = `${COLUMNS}, time_of_day, ramp, logs(day, done, note, value, target, logged_at, logged_on), decisions(*), ${PHOTOS}`
 
 /**
- * Load the experiments, asking for migration 0005's columns first. A database without them answers
- * "undefined column" (42703): then ask again the old way, so the app works before and after it is run.
+ * Load the experiments, asking for the newest migration's columns first (0006, then 0005). A database
+ * without them answers "undefined column" (42703): then ask again the older way, so the app works
+ * before and after each one is run.
  */
 export async function loadExperiments(
   query: (columns: string) => PromiseLike<{ data: unknown; error: { code?: string } | null }>,
-): Promise<Pick<Loaded, 'experiments' | 'newColumns'> | null> {
+): Promise<Pick<Loaded, 'experiments' | 'newColumns' | 'loggedOn'> | null> {
+  const newest = await query(WITH_0006)
+  if (!newest.error) return { experiments: newest.data as LoadedExperiment[], newColumns: true, loggedOn: true }
+  if (newest.error.code !== '42703') return null
   const first = await query(WITH_0005)
-  if (!first.error) return { experiments: first.data as LoadedExperiment[], newColumns: true }
+  if (!first.error) return { experiments: first.data as LoadedExperiment[], newColumns: true, loggedOn: false }
   if (first.error.code !== '42703') return null
   const old = await query(BEFORE_0005)
-  return old.error ? null : { experiments: old.data as LoadedExperiment[], newColumns: false }
+  return old.error ? null : { experiments: old.data as LoadedExperiment[], newColumns: false, loggedOn: false }
 }
 
 export type AuthResult = { ok: true } | { ok: false; message: string }
@@ -99,6 +106,7 @@ export interface Snapshot {
   experiments: StoredExperiment[]
   reminder: Reminder
   newColumns?: boolean
+  loggedOn?: boolean
   queue: Op[]
 }
 

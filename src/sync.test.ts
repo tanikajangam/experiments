@@ -136,6 +136,45 @@ describe('sync: writing', () => {
     expect(store.getState()).toMatchObject({ offline: false })
   })
 
+  it('a log made on time but sent after midnight is not marked "logged next day"; a grace log still is', async () => {
+    // The server stamps logged_at when a row arrives: here, the morning after.
+    const NEXT_MORNING = '2026-11-11T07:00:00+00:00'
+    const blankYesterday = { ...serverExperiment, logs: [] }
+    const { fake, backend } = fakeBackend({ loaded: { experiments: [blankYesterday], profile: { timezone: 'UTC', reminder_on: true, reminder_time: '20:00:00' }, newColumns: true, loggedOn: true } })
+    const cache = fakeCache()
+    await store.start(backend, cache)
+    fake.online = false
+    store.writeLog(serverExperiment.id, true, 'On time', TODAY)
+    expect(store.logYesterday(serverExperiment.id, '2026-11-09', true, TODAY, 'Late')).not.toBeNull()
+    await settle()
+    expect(cache.snap()?.queue).toHaveLength(2)
+
+    // The app is closed overnight and opened with a signal the next morning.
+    await store.start(backend, cache)
+    fake.online = true
+    await store.sync()
+    const rows = fake.sent.flatMap((op) => (op.kind === 'log' ? [op.row] : []))
+    expect(rows.map((r) => [r.day, r.logged_on])).toEqual([
+      [TODAY, TODAY],
+      ['2026-11-09', TODAY],
+    ])
+    fake.loaded.experiments[0].logs = rows.map((r) => ({ day: r.day, done: r.done, note: r.note, logged_on: r.logged_on, logged_at: NEXT_MORNING }))
+    await store.sync()
+    const logs = store.getState().experiments[0].logs
+    expect(logs[TODAY]).toEqual({ done: true, note: 'On time' })
+    expect(logs['2026-11-09']).toEqual({ done: true, note: 'Late', late: true })
+  })
+
+  it('until the database has the column, a log is sent without the day it was made', async () => {
+    const { fake, backend } = fakeBackend({ loaded: { experiments: [serverExperiment], profile: { timezone: 'UTC', reminder_on: true, reminder_time: '20:00:00' }, newColumns: true, loggedOn: false } })
+    await store.start(backend, fakeCache())
+    store.writeLog(serverExperiment.id, true, 'x', TODAY)
+    await settle()
+    expect(fake.sent).toHaveLength(1)
+    expect(fake.sent[0]).toMatchObject({ kind: 'log' })
+    expect((fake.sent[0] as { row: object }).row).not.toHaveProperty('logged_on')
+  })
+
   it('a write the server rejects is dropped, so it can’t block the ones behind it', async () => {
     const { fake, backend } = fakeBackend()
     const cache = fakeCache()
