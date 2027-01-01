@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { addDays, analyze, canLogYesterday, formatDayLong, isDue, photosCounted, type Analysis, type DateKey } from '../lib/consistency.ts'
 import { PhotoImg, photosFor } from '../photos.tsx'
 import type { StoredPhoto } from '../store.ts'
-import { BackIcon, C, CameraIcon, TrashIcon, eyebrow, primaryButton, roundIconButton, screenRoot, stickyBar } from '../ui.tsx'
+import { BackIcon, C, CameraIcon, TOP, TrashIcon, eyebrow, primaryButton, roundIconButton, screenRoot, stickyBar } from '../ui.tsx'
 
 interface Props {
   a: Analysis
@@ -35,7 +35,7 @@ export function PhotoDay({ a, day, today, onBack, onDelete, onCamera }: Props) {
 
   return (
     <div style={screenRoot}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: '48px 0 24px', flex: 1 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: `${TOP} 0 24px`, flex: 1 }}>
         <div style={{ padding: '0 24px' }}>
           <button onClick={onBack} aria-label="Back" style={roundIconButton}>
             <BackIcon />
