@@ -584,9 +584,10 @@ export const store = {
   /**
    * The grace period: log yesterday, any time today, if it was left blank. Marked as logged late.
    * `day` is the day the Log screen was opened for: if midnight has passed since, it's no longer
-   * yesterday and nothing is saved. Returns the Home row text, or null if that day can't be logged.
+   * yesterday and nothing is saved. Returns the Home row text and whether this was a yes on day 65
+   * (which opens the celebration, as in writeLog), or null if that day can't be logged.
    */
-  logYesterday(id: string, day: DateKey, done: boolean, today: DateKey, note = '', value: number | null = null): { flash: string } | null {
+  logYesterday(id: string, day: DateKey, done: boolean, today: DateKey, note = '', value: number | null = null): { flash: string; celebrate: boolean } | null {
     const ex = find(id)
     if (!ex || canLogYesterday(ex, today) !== day) return null
     // A picture habit's yes is its photos, so only a "no" is logged here.
@@ -595,7 +596,7 @@ export const store = {
     const before = analyze(ex, today)
     const after: StoredExperiment = { ...ex, logs: { ...ex.logs, [day]: { done, note, late: true, ...(skipped ? { skipped } : {}), ...keptValue(ex, day, done, value) } } }
     commit({ experiments: state.experiments.map((e) => (e.id === id ? after : e)) }, () => [{ kind: 'log', row: logToRow(id, day, done, note, skipped ? SKIPPED : after.logs[day].value, sentTarget(after.logs[day].target)) }])
-    return { flash: logFlash(before, analyze(after, today)) }
+    return { flash: logFlash(before, analyze(after, today)), celebrate: done && lastDay(ex) === day }
   },
 
   /** Remove today's log, while the trial is still running. */
