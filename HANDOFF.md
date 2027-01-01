@@ -74,7 +74,7 @@ These were requested in conversation on Dec 8 and are described in `CLAUDE.md`:
 
 Requested on Dec 11, also live (see "Dec 11 tweaks" in `CLAUDE.md`):
 
-- **Screens start higher:** `TOP` and `TOP_HEADING` in `src/ui.tsx`. Checked in a browser at phone size only; the owner may want it adjusted after seeing it on the iPhone.
+- **Screens start higher:** `TOP` and `TOP_HEADING` in `src/ui.tsx`. Checked in a browser at phone size only; the owner may want it adjusted after seeing it on the iPhone. The photo day page (`PhotoDay`) was missed then and uses `TOP` since Jan 1.
 - **Home titles wrap** onto a second line, never cut off with "…".
 - **The main button finishes a voice recording first:** Log it, Start experiment, Keep it and Drop it stop the mic, wait for the form to fill, then act (`useAfterVoice` in `src/voice.tsx`).
 
