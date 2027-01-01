@@ -171,7 +171,7 @@ export default function App() {
       const late = store.logYesterday(id, day, done, now, note, value)
       if (late) haptic(late.celebrate ? 'celebrate' : done ? 'yes' : 'tap')
       store.notify(late ? 'It’s past midnight, so this was saved for yesterday.' : 'It’s past midnight, so that day can’t be changed any more.')
-      // A yes on day 65 still opens the celebration.
+      // A yes on the last scheduled day still opens the celebration.
       if (late?.celebrate) return go({ screen: 'celebrate', selectedId: id, logDay: null })
       return go({ screen: ret, logDay: null })
     }
@@ -193,7 +193,7 @@ export default function App() {
     // Midnight can pass while the note is being written.
     if (result) haptic(result.celebrate ? 'celebrate' : done ? 'yes' : 'tap')
     else store.notify('It’s past midnight, so that day can’t be logged any more.')
-    // A yes on day 65 opens the celebration, also when it's logged the next day.
+    // A yes on the last scheduled day opens the celebration, also when it's logged the next day.
     if (result?.celebrate) go({ screen: 'celebrate', selectedId: id, logYesterday: null })
     else go({ screen: 'home', logYesterday: null })
   }

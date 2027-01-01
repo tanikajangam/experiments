@@ -302,7 +302,7 @@ export function Analysis({
           <button onClick={onDecide} style={primaryButton}>
             Decide: keep it or drop it
           </button>
-          {/* Day 65's own log can still be fixed that day, until the decision. */}
+          {/* The last scheduled day's own log can still be fixed that day, until the decision. */}
           {a.canEdit && (
             <button
               onClick={onLog}

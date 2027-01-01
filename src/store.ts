@@ -592,7 +592,7 @@ export const store = {
   /**
    * The grace period: log yesterday, any time today, if it was left blank. Marked as logged late.
    * `day` is the day the Log screen was opened for: if midnight has passed since, it's no longer
-   * yesterday and nothing is saved. Returns the Home row text and whether this was a yes on day 65
+   * yesterday and nothing is saved. Returns the Home row text and whether this was a yes on the last scheduled day
    * (which opens the celebration, as in writeLog), or null if that day can't be logged.
    */
   logYesterday(id: string, day: DateKey, done: boolean, today: DateKey, note = '', value: number | null = null): { flash: string; celebrate: boolean } | null {
@@ -627,7 +627,7 @@ export const store = {
     return true
   },
 
-  /** Remove today's log, while the trial is still running, or on day 65 until the decision. */
+  /** Remove today's log, while the trial is still running, or on the last scheduled day until the decision. */
   clearLog(id: string, today: DateKey) {
     const ex = find(id)
     if (!ex || !ex.logs[today]) return
@@ -703,7 +703,8 @@ export const store = {
       ...(edit.timeOfDay === undefined ? {} : { timeOfDay: edit.timeOfDay }),
       ...(restart
         ? { scheduleDays: [...edit.days], pastSchedules: [] }
-        : sameDays(edit.days, ex.scheduleDays)
+        : // A finished trial keeps its days: new ones could add a due day before day 65 and reopen it.
+          sameDays(edit.days, ex.scheduleDays) || analyze(ex, today).complete
           ? {}
           : changeDays(ex, edit.days, today)),
       ...(measure ? { tracking: 'metric' as const, measure } : {}),

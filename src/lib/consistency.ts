@@ -657,7 +657,7 @@ export interface Analysis {
   nextDue: DateKey | null
   /** Day 65 has passed, or the last scheduled day has been logged. Tracking stops. */
   complete: boolean
-  /** Today is day 65, it's logged and nothing is decided yet: that log can still be changed or cleared. */
+  /** Today is the last scheduled day, it's logged and nothing is decided yet: that log can still be changed or cleared. */
   finalOpen: boolean
   readyToDecide: boolean
   decided: boolean
