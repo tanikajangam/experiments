@@ -228,6 +228,46 @@ describe('the Edit screen', () => {
     expect(screen.queryByRole('region', { name: 'Snacks' })).toBeNull() // nothing to show until the first number
   })
 
+  it('a Metric goes back to a check-in, keeps every number, and gets them back as a Metric', () => {
+    const logs = { '2026-11-02': { done: true, note: '', value: 4 }, '2026-11-03': { done: false, note: 'busy' } }
+    store.reset({ experiments: [snacks({ tracking: 'metric', measure: 'Snacks', logs })] })
+    const before = analyze(ex(), TODAY)
+    open()
+    expect(['Check-in', 'Metric', 'Ombre'].map((name) => screen.getByRole('button', { name }).getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Check-in' }))
+    expect(screen.queryByLabelText('What will you measure?')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(ex()).toMatchObject({ tracking: 'check', measure: 'Snacks', startDate: '2026-11-02', logs })
+    const after = analyze(ex(), TODAY)
+    expect(after.resolved).toEqual(before.resolved)
+    expect(after.metric).toBe(false)
+    expect(screen.queryByText('Day by day')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change this experiment' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Metric' }))
+    expect(screen.getByLabelText('What will you measure?')).toHaveValue('Snacks')
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(ex()).toMatchObject({ tracking: 'metric', logs })
+    expect(screen.getByText('Day by day')).toBeInTheDocument()
+  })
+
+  it('an Ombre goes back to a check-in without its target, and editing today keeps today’s number', () => {
+    const ramp = { start: 1, step: 1, every: 7, max: 4, from: '2026-11-02' }
+    store.reset({ experiments: [snacks({ tracking: 'metric', measure: 'Snacks', ramp, logs: { [TODAY]: { done: true, note: '', value: 2, target: 1 } } })] })
+    store.editExperiment('snacks', same({ tracking: 'check' }), TODAY)
+    expect(ex()).toMatchObject({ tracking: 'check', ramp: null })
+    expect(analyze(ex(), TODAY)).toMatchObject({ target: null, ramp: null, todayValue: '' })
+    store.writeLog('snacks', true, 'easy', TODAY)
+    expect(ex().logs[TODAY]).toEqual({ done: true, note: 'easy', value: 2, target: 1 })
+  })
+
+  it('a picture habit can’t become a check-in', () => {
+    store.reset({ experiments: [snacks({ tracking: 'picture', photoTarget: 1, photos: [] })] })
+    store.editExperiment('snacks', same({ tracking: 'check' }), TODAY)
+    expect(ex().tracking).toBe('picture')
+  })
+
   it('"Start over at day 1" alone can be saved', () => {
     open()
     fireEvent.click(screen.getByRole('button', { name: 'Start over at day 1' }))

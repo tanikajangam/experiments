@@ -1,6 +1,6 @@
 # Handoff: where this project stands
 
-Last updated 2026-12-30. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
+Last updated 2026-12-31. Written so a new Claude Code session (a different account) can pick this up. Read `CLAUDE.md` first: it has the rules, the look and every deliberate difference from the prototype. This file covers what `CLAUDE.md` doesn't: what's deployed, how to operate it, what's unfinished, and how the owner likes to work.
 
 This repo is public. Nothing secret or personal belongs in this file or anywhere else in the repo.
 
@@ -11,7 +11,11 @@ This repo is public. Nothing secret or personal belongs in this file or anywhere
 - Live site: https://experiments-dob.pages.dev (Cloudflare Pages project "experiments", builds from `main`)
 - Repo: `tanikajangam/experiments`
 - Everything described here is live.
-- Tests: 256 passing (`npm test`).
+- Tests: 260 passing (`npm test`).
+
+## Live once the "back to a check-in" pull request is merged
+
+- **Edit offers Check-in for a Metric or an Ombre.** Days, score and logged numbers stay saved, and turning it back into a Metric shows them again. An Ombre loses its target. No migration and no function to deploy: `remind` never reads the target. Not tried on a phone yet.
 
 ## Live since Dec 30
 
@@ -44,7 +48,7 @@ Reasons are in `design/ombre-and-home.md`.
 4. Each log keeps the target it was made with. Changing the numbers applies from the first day not logged yet.
 5. "Start over at day 1" puts the target back to its first number.
 6. It starts as 1, up by 1, after 7 days at target, stopping at 5 (no limit until Dec 28). All four can be changed, decimals too, except that days are whole.
-7. A check-in or Metric can become an Ombre in Edit, and an Ombre can go back to a plain Metric.
+7. A check-in or Metric can become an Ombre in Edit, and an Ombre can go back to a plain Metric. Since Dec 31 both can go back to a check-in.
 
 Migration `0005` was applied on Dec 26 (three empty columns). Without it the app hides Ombre and time of day (`loadExperiments()` in `backend.ts`). The number 0004 is skipped on purpose, for other unfinished work.
 

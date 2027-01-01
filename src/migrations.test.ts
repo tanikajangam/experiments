@@ -73,6 +73,17 @@ describe('migration 0005', () => {
     expect((await db.query(`select ramp from experiments where title = 'Less coffee'`)).rows).toEqual([{ ramp: down }])
   })
 
+  it('takes an Ombre turned back into a check-in, with its measure and numbers kept', async () => {
+    const id = 'eeeeeeee-0000-4000-8000-00000000000e'
+    await send('experiments', experimentToRow({ ...ombre, id, title: 'Back to check-in' }, USER, true))
+    await send('logs', logToRow(id, '2026-12-28', true, '', 1.5, 1.5))
+    await db.query(`update experiments set tracking = 'check', ramp = null where id = '${id}'`)
+    const row = experimentToRow({ ...ombre, id, tracking: 'check', ramp: null }, USER, true)
+    expect(row).toMatchObject({ tracking: 'check', ramp: null, measure: ombre.measure })
+    expect((await db.query(`select tracking, ramp, measure from experiments where id = '${id}'`)).rows).toEqual([{ tracking: 'check', ramp: null, measure: ombre.measure }])
+    expect((await db.query(`select value, target from logs where experiment_id = '${id}'`)).rows).toEqual([{ value: '1.5', target: '1.5' }])
+  })
+
   it('refuses a ramp that can’t rise, one on a check-in, and an unknown time of day', async () => {
     const bad = (over: object) => send('experiments', { ...experimentToRow(ombre, USER, true), id: crypto.randomUUID(), ...over })
     await expect(bad({ ramp: { ...ombre.ramp, step: 0 } })).rejects.toThrow('ramp_valid')
