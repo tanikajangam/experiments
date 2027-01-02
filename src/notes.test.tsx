@@ -136,3 +136,55 @@ describe('Analysis: tapping a note opens it for editing', () => {
     expect(screen.queryByRole('button', { name: /Edit the note/ })).toBeNull()
   })
 })
+
+describe('Analysis: a row opens every note, not only the 3 most recent', () => {
+  const show = (experiment: StoredExperiment, onEditNote = vi.fn()) => {
+    render(<Analysis a={analyze(experiment, TODAY)} onBack={() => {}} onLog={() => {}} onDecide={() => {}} onEditNote={onEditNote} today={TODAY} />)
+    return onEditNote
+  }
+  // Nov 1 to Nov 5: five notes, yes and no mixed.
+  const five = { '2026-11-01': { done: true, note: 'one' }, '2026-11-02': { done: false, note: 'two' }, '2026-11-03': { done: true, note: 'three' }, '2026-11-04': { done: true, note: 'four' }, '2026-11-05': { done: false, note: 'five' } }
+  const shown = () => ['one', 'two', 'three', 'four', 'five'].filter((t) => screen.queryByText(t))
+
+  it('counts every note, opens them newest first with the date and yes or no, and closes again', () => {
+    show(habit({ logs: five }))
+    expect(shown()).toEqual(['three', 'four', 'five'])
+    fireEvent.click(screen.getByRole('button', { name: 'All 5 notes' }))
+    expect(shown()).toEqual(['one', 'two', 'three', 'four', 'five'])
+    const order = ['five', 'four', 'three', 'two', 'one'].map((t) => screen.getByText(t))
+    order.slice(1).forEach((el, i) => expect(order[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy())
+    expect(screen.getByText('Sun, Nov 1 · done')).toBeInTheDocument()
+    expect(screen.getByText('Mon, Nov 2 · missed')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Latest 3 notes' }))
+    expect(shown()).toEqual(['three', 'four', 'five'])
+  })
+
+  it('an older note in the full list is edited like the recent ones', () => {
+    const saved = show(habit({ logs: five }))
+    fireEvent.click(screen.getByRole('button', { name: 'All 5 notes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit the note for Sun, Nov 1' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note for Sun, Nov 1' }), { target: { value: 'first' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    expect(saved).toHaveBeenCalledWith('2026-11-01', 'first')
+  })
+
+  it('3 notes or fewer: no row', () => {
+    const { '2026-11-01': _a, '2026-11-02': _b, ...three } = five
+    show(habit({ logs: three }))
+    expect(shown()).toEqual(['three', 'four', 'five'])
+    expect(screen.queryByRole('button', { name: /notes$/ })).toBeNull()
+  })
+
+  it('a picture habit gets the same row under Notes and photos', () => {
+    const skipped = Object.fromEntries(Object.entries(five).map(([day, log]) => [day, { done: false, note: log.note, skipped: true }]))
+    show(habit({ tracking: 'picture', photoTarget: 1, photos: [], logs: skipped }))
+    expect(screen.getByText('Notes and photos')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'All 5 notes' }))
+    expect(shown()).toHaveLength(5)
+  })
+
+  it('a Metric has no row: Day by day already lists every day', () => {
+    show(habit({ tracking: 'metric', measure: 'Pages', logs: Object.fromEntries(Object.entries(five).map(([day, log]) => [day, { ...log, done: true, value: 1 }])) }))
+    expect(screen.queryByRole('button', { name: /^All \d+ notes$/ })).toBeNull()
+  })
+})

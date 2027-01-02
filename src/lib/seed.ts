@@ -51,7 +51,13 @@ export function seed(today: DateKey): StoredExperiment[] {
       { ago: 0, text: 'Breakfast, lunch at my desk, dinner with my bf.' },
       { ago: 1, text: 'Back-to-back meetings, only ate once.' },
     ]),
-    mk('retainer', 'Wear retainer', every, 27, [0, 1, 3, 5, 9, 10, 14, 15, 18, 22], 'Bedroom, before sleep', 'Keep my teeth where the braces put them.', []),
+    mk('retainer', 'Wear retainer', every, 27, [0, 1, 3, 5, 9, 10, 14, 15, 18, 22], 'Bedroom, before sleep', 'Keep my teeth where the braces put them.', [
+      { ago: 2, text: 'In before the lights went off.' },
+      { ago: 3, text: 'Fell asleep on the sofa.' },
+      { ago: 4, text: 'Case is by the toothbrush now.' },
+      { ago: 6, text: 'Tight in the morning.' },
+      { ago: 7, text: 'Easier than last week.' },
+    ]),
     mk('gym', 'Gym session', [1, 3, 4], 38, [1, 4, 9], 'Gym near work', 'Feel strong and sleep better.', [
       { ago: 0, text: 'Legs. Felt strong.' },
     ]),
