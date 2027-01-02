@@ -1,5 +1,5 @@
 // One experiment in detail: sliding consistency, the 65-day journey, the trend, notes, the decision.
-import type { CSSProperties } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { TIMES, WINDOW, addDays, analyze, earlierLogs, formatDay, formatDayShort, isDue, measureStats, noteRequired, photosCounted, scheduleLabel, type Analysis as A, type DateKey } from '../lib/consistency.ts'
 import { Collage, photosFor } from '../photos.tsx'
 import type { StoredPhoto } from '../store.ts'
@@ -46,6 +46,9 @@ export function Analysis({
   const stats = measureStats(a.ex, today)
   const editNote = a.decided ? undefined : onEditNote
   const noteNeeded = (day: DateKey) => noteRequired(a.ex, day)
+  // Not in the prototype (see CLAUDE.md): the 3 most recent notes, and a row that opens the rest in place.
+  const [everyNote, setEveryNote] = useState(false)
+  const shownNotes = everyNote ? a.allNotes : a.notes
   return (
     <div style={screenRoot}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: `${TOP} 24px 28px`, flex: 1 }}>
@@ -219,7 +222,7 @@ export function Analysis({
         {!a.metric && a.notes.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <span style={{ fontSize: 14, fontWeight: 500 }}>{a.picture ? 'Notes and photos' : 'Notes'}</span>
-            {a.notes.map((note) => {
+            {shownNotes.map((note) => {
               const dayPhotos = a.picture ? photosFor(photos, note.day) : []
               return (
                 <div key={note.day} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '10px 14px', background: C.card, borderRadius: 14 }}>
@@ -238,6 +241,16 @@ export function Analysis({
                 </div>
               )
             })}
+            {a.allNotes.length > a.notes.length && (
+              <button
+                type="button"
+                onClick={() => setEveryNote(!everyNote)}
+                aria-expanded={everyNote}
+                style={{ minHeight: 44, padding: '0 14px', borderRadius: 14, border: `1.5px solid ${C.rule}`, background: 'transparent', color: C.ink, fontSize: 14, fontWeight: 500, textAlign: 'left', cursor: 'pointer' }}
+              >
+                {everyNote ? `Latest ${a.notes.length} notes` : `All ${a.allNotes.length} notes`}
+              </button>
+            )}
           </div>
         )}
 
